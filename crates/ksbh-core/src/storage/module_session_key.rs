@@ -1,22 +1,24 @@
 pub const MODULE_SESSION_RESERVED: &str = "_ksbh_internal";
 
+use ksbh_types::KsbhStr;
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ModuleSessionKey {
-    module_name: smol_str::SmolStr,
+    module_name: KsbhStr,
     session_id: uuid::Uuid,
 }
 
 impl ModuleSessionKey {
     pub fn new(module_name: &str, session_id: uuid::Uuid) -> Self {
         Self {
-            module_name: smol_str::SmolStr::new(module_name),
+            module_name: KsbhStr::from(module_name),
             session_id,
         }
     }
 
     pub fn user_session(session_id: uuid::Uuid) -> Self {
         Self {
-            module_name: smol_str::SmolStr::new(MODULE_SESSION_RESERVED),
+            module_name: KsbhStr::from(MODULE_SESSION_RESERVED),
             session_id,
         }
     }
@@ -37,7 +39,7 @@ impl serde::Serialize for ModuleSessionKey {
     {
         use serde::ser::SerializeTuple;
         let mut t = serializer.serialize_tuple(2)?;
-        t.serialize_element(self.module_name.as_str())?;
+        t.serialize_element(self.module_name.as_ref())?;
         t.serialize_element(&self.session_id.to_string())?;
         t.end()
     }
@@ -67,7 +69,7 @@ impl<'de> serde::Deserialize<'de> for ModuleSessionKey {
                 let session_id = uuid::Uuid::parse_str(&session_id_str)
                     .map_err(|e| serde::de::Error::custom(format!("invalid UUID: {}", e)))?;
                 Ok(ModuleSessionKey {
-                    module_name: smol_str::SmolStr::new(&module_name),
+                    module_name: KsbhStr::from(module_name.as_str()),
                     session_id,
                 })
             }

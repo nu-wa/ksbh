@@ -1,48 +1,41 @@
+use ksbh_types::{KsbhBoxError, KsbhMap};
+
 pub type Certificate = (
-    ::std::sync::Arc<pingora_core::tls::pkey::PKey<pingora_core::tls::pkey::Private>>,
-    ::std::sync::Arc<Vec<pingora_core::tls::x509::X509>>,
+    crate::KsbhArc<pingora_core::tls::pkey::PKey<pingora_core::tls::pkey::Private>>,
+    crate::KsbhArc<crate::KsbhVec<pingora_core::tls::x509::X509>>,
 );
 
 #[derive(Debug, Clone)]
 pub struct Cert {
-    private_key: ::std::sync::Arc<pingora_core::tls::pkey::PKey<pingora_core::tls::pkey::Private>>,
-    certs: ::std::sync::Arc<Vec<pingora_core::tls::x509::X509>>,
-    domains: Vec<ksbh_types::KsbhStr>,
-    wildcards: Vec<ksbh_types::KsbhStr>,
+    private_key: crate::KsbhArc<pingora_core::tls::pkey::PKey<pingora_core::tls::pkey::Private>>,
+    certs: crate::KsbhArc<crate::KsbhVec<pingora_core::tls::x509::X509>>,
+    domains: crate::KsbhVec<ksbh_types::KsbhStr>,
+    wildcards: crate::KsbhVec<ksbh_types::KsbhStr>,
 }
 
 #[derive(Debug)]
 pub struct CertsRegistry {
-    // Sorted by secret_name
-    certs: scc::HashMap<ksbh_types::KsbhStr, ::std::sync::Arc<Cert>>,
-    // Sorted by domain/sni
-    certs_domains: scc::HashMap<::std::sync::Arc<str>, ::std::sync::Arc<Cert>>,
-}
-
-#[derive(Debug)]
-pub struct CertsReader {
-    registry: ::std::sync::Arc<CertsRegistry>,
-}
-
-#[derive(Debug, Clone)]
-pub struct CertsWriter {
-    registry: ::std::sync::Arc<CertsRegistry>,
+    certs: KsbhMap<ksbh_types::KsbhStr, crate::KsbhArc<Cert>>,
+    certs_domains: KsbhMap<crate::KsbhArc<str>, crate::KsbhArc<Cert>>,
 }
 
 impl Default for CertsRegistry {
     fn default() -> Self {
         Self {
-            certs: scc::HashMap::new(),
-            certs_domains: scc::HashMap::new(),
+            certs: KsbhMap::new(),
+            certs_domains: KsbhMap::new(),
         }
     }
 }
 
 pub fn extract_domains_from_cert(
     certs: &[pingora_core::tls::x509::X509],
-) -> (Vec<ksbh_types::KsbhStr>, Vec<ksbh_types::KsbhStr>) {
-    let mut wildcards: Vec<ksbh_types::KsbhStr> = Vec::new();
-    let mut domains: Vec<ksbh_types::KsbhStr> = Vec::new();
+) -> (
+    crate::KsbhVec<ksbh_types::KsbhStr>,
+    crate::KsbhVec<ksbh_types::KsbhStr>,
+) {
+    let mut wildcards: crate::KsbhVec<ksbh_types::KsbhStr> = crate::KsbhVec::new();
+    let mut domains: crate::KsbhVec<ksbh_types::KsbhStr> = crate::KsbhVec::new();
 
     if let Some(leaf) = certs.first()
         && let Some(sans) = leaf.subject_alt_names()
@@ -50,9 +43,9 @@ pub fn extract_domains_from_cert(
         for san in sans {
             if let Some(dns_name) = san.dnsname() {
                 if dns_name.starts_with("*.") {
-                    wildcards.push(ksbh_types::KsbhStr::new(dns_name));
+                    wildcards.push(ksbh_types::KsbhStr::from(dns_name));
                 } else {
-                    domains.push(ksbh_types::KsbhStr::new(dns_name));
+                    domains.push(ksbh_types::KsbhStr::from(dns_name));
                 }
             }
         }
@@ -62,81 +55,90 @@ pub fn extract_domains_from_cert(
 }
 
 impl CertsRegistry {
-    pub fn create() -> (CertsReader, CertsWriter) {
-        let registry = ::std::sync::Arc::new(CertsRegistry::default());
+    pub fn create() -> (
+        crate::KsbhArc<dyn crate::traits::CertsRead>,
+        crate::KsbhArc<dyn crate::traits::CertsWrite>,
+    ) {
+        let registry: crate::KsbhArc<CertsRegistry> = crate::KsbhArc::new(CertsRegistry::default());
 
+        let arc = registry.into_inner();
+        let read_arc: ::std::sync::Arc<dyn crate::traits::CertsRead> = arc.clone();
+        let write_arc: ::std::sync::Arc<dyn crate::traits::CertsWrite> = arc;
         (
-            CertsReader {
-                registry: registry.clone(),
-            },
-            CertsWriter { registry },
+            crate::KsbhArc::from(read_arc),
+            crate::KsbhArc::from(write_arc),
         )
     }
 
-    async fn add_cert(
+    async fn add_cert_inner(
         &self,
         name: &str,
         private_key: pingora_core::tls::pkey::PKey<pingora_core::tls::pkey::Private>,
-        certs: Vec<pingora_core::tls::x509::X509>,
-        domains: Vec<ksbh_types::KsbhStr>,
-        wildcards: Vec<ksbh_types::KsbhStr>,
-    ) -> Result<(), Box<dyn ::std::error::Error>> {
-        let cert = ::std::sync::Arc::new(Cert {
-            private_key: ::std::sync::Arc::new(private_key),
-            certs: ::std::sync::Arc::new(certs),
+        certs: crate::KsbhVec<pingora_core::tls::x509::X509>,
+        domains: crate::KsbhVec<ksbh_types::KsbhStr>,
+        wildcards: crate::KsbhVec<ksbh_types::KsbhStr>,
+    ) -> Result<(), KsbhBoxError> {
+        let cert = crate::KsbhArc::new(Cert {
+            private_key: crate::KsbhArc::new(private_key),
+            certs: crate::KsbhArc::new(certs),
             domains,
             wildcards,
         });
 
         self.certs
-            .upsert_async(ksbh_types::KsbhStr::new(name), cert.clone())
-            .await;
+            .insert(ksbh_types::KsbhStr::from(name), cert.clone());
 
         for domain in &cert.domains {
-            self.certs_domains
-                .upsert_async(::std::sync::Arc::from(domain.as_str()), cert.clone())
-                .await;
+            self.certs_domains.insert(
+                crate::KsbhArc::from(::std::sync::Arc::from(&**domain)),
+                cert.clone(),
+            );
         }
 
         for wildcard in &cert.wildcards {
             if wildcard.len() > 2 {
-                let suffix = &wildcard.as_str()[2..];
-                self.certs_domains
-                    .upsert_async(::std::sync::Arc::from(suffix), cert.clone())
-                    .await;
+                let suffix = &(*wildcard)[2..];
+                self.certs_domains.insert(
+                    crate::KsbhArc::from(::std::sync::Arc::from(suffix)),
+                    cert.clone(),
+                );
             }
         }
 
         Ok(())
     }
 
-    fn delete_cert(&self, name: &str) {
-        self.certs.remove_sync(&ksbh_types::KsbhStr::new(name));
+    fn delete_cert_inner(&self, name: &str) {
+        self.certs.remove(&ksbh_types::KsbhStr::from(name));
     }
 
-    async fn get_cert(&self, domain_name: &str) -> Option<Certificate> {
-        if let Some(cert) = self.certs_domains.get_async(domain_name).await {
+    async fn get_cert_inner(&self, domain_name: &str) -> Option<Certificate> {
+        if let Some(guard) = self
+            .certs_domains
+            .get(&crate::KsbhArc::from(::std::sync::Arc::from(domain_name)))
+        {
+            let cert = guard.value();
             return Some((cert.private_key.clone(), cert.certs.clone()));
         }
 
         if let Some(pos) = domain_name.find('.') {
             let parent = &domain_name[pos + 1..];
 
-            if let Some(cert) = self.certs_domains.get_async(parent).await {
+            if let Some(guard) = self
+                .certs_domains
+                .get(&crate::KsbhArc::from(::std::sync::Arc::from(parent)))
+            {
+                let cert = guard.value();
                 return Some((cert.private_key.clone(), cert.certs.clone()));
             }
         }
 
-        let mut best: Option<(::std::sync::Arc<Cert>, usize)> = None;
+        let mut best: Option<(crate::KsbhArc<Cert>, usize)> = None;
 
-        let mut it = self.certs.begin_async().await;
+        for entry in self.certs.iter() {
+            let cert = entry.value();
 
-        while let Some(cert) = it {
-            if cert
-                .domains
-                .iter()
-                .any(|domain| domain.as_str() == domain_name)
-            {
+            if cert.domains.iter().any(|domain| &**domain == domain_name) {
                 return Some((cert.private_key.clone(), cert.certs.clone()));
             }
 
@@ -144,60 +146,43 @@ impl CertsRegistry {
                 if wc_domain.len() <= 2 {
                     continue;
                 }
-                let suffix = &wc_domain.as_str()[2..];
+                let suffix = &(*wc_domain)[2..];
                 if domain_name.ends_with(suffix) && domain_name.len() > suffix.len() {
                     match &best {
                         Some((_, best_len)) if *best_len >= suffix.len() => {}
-                        _ => best = Some((cert.get().clone(), suffix.len())),
+                        _ => best = Some((cert.clone(), suffix.len())),
                     }
                 }
             }
-
-            it = cert.next_async().await;
         }
 
         best.map(|(c, _)| (c.private_key.clone(), c.certs.clone()))
     }
 }
 
-impl CertsWriter {
-    pub async fn add_cert(
+#[async_trait::async_trait]
+impl crate::traits::CertsRead for CertsRegistry {
+    async fn get_cert(&self, name: &str) -> Option<Certificate> {
+        self.get_cert_inner(name).await
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::traits::CertsWrite for CertsRegistry {
+    async fn add_cert(
         &self,
         name: &str,
         private_key: pingora_core::tls::pkey::PKey<pingora_core::tls::pkey::Private>,
-        certs: Vec<pingora_core::tls::x509::X509>,
-        domains: Vec<ksbh_types::KsbhStr>,
-        wildcards: Vec<ksbh_types::KsbhStr>,
-    ) -> Result<(), Box<dyn ::std::error::Error>> {
-        self.registry
-            .add_cert(name, private_key, certs, domains, wildcards)
+        certs: crate::KsbhVec<pingora_core::tls::x509::X509>,
+        domains: crate::KsbhVec<ksbh_types::KsbhStr>,
+        wildcards: crate::KsbhVec<ksbh_types::KsbhStr>,
+    ) -> Result<(), KsbhBoxError> {
+        self.add_cert_inner(name, private_key, certs, domains, wildcards)
             .await
     }
 
-    pub fn delete_cert(&self, name: &str) {
-        self.registry.delete_cert(name);
-    }
-}
-
-impl CertsReader {
-    pub async fn get_cert(&self, name: &str) -> Option<Certificate> {
-        self.registry.get_cert(name).await
-    }
-}
-
-impl From<&::std::sync::Arc<CertsRegistry>> for CertsReader {
-    fn from(value: &::std::sync::Arc<CertsRegistry>) -> Self {
-        Self {
-            registry: ::std::sync::Arc::clone(value),
-        }
-    }
-}
-
-impl From<&::std::sync::Arc<CertsRegistry>> for CertsWriter {
-    fn from(value: &::std::sync::Arc<CertsRegistry>) -> Self {
-        Self {
-            registry: ::std::sync::Arc::clone(value),
-        }
+    fn delete_cert(&self, name: &str) {
+        self.delete_cert_inner(name);
     }
 }
 
@@ -210,18 +195,25 @@ impl From<&::std::sync::Arc<CertsRegistry>> for CertsWriter {
 /// Returns an error if the key or cert chain cannot be parsed, or if the
 /// certificate chain contains no DNS SANs.
 pub async fn load_pem_into_registry(
-    certs_writer: &CertsWriter,
+    certs_writer: &dyn crate::traits::CertsWrite,
     name: &str,
     cert_pem: &[u8],
     key_pem: &[u8],
-) -> Result<(), Box<dyn ::std::error::Error>> {
-    let private_key = pingora_core::tls::pkey::PKey::private_key_from_pem(key_pem)?;
+) -> Result<(), KsbhBoxError> {
+    let private_key =
+        pingora_core::tls::pkey::PKey::private_key_from_pem(key_pem).map_err(KsbhBoxError::new)?;
 
-    let cert_chain = pingora_core::tls::x509::X509::stack_from_pem(cert_pem)?;
+    let cert_chain: crate::KsbhVec<pingora_core::tls::x509::X509> =
+        pingora_core::tls::x509::X509::stack_from_pem(cert_pem)
+            .map_err(KsbhBoxError::new)?
+            .into();
 
     let (domains, wildcards) = extract_domains_from_cert(&cert_chain);
     if domains.is_empty() && wildcards.is_empty() {
-        return Err("No SAN DNS names".into());
+        return Err(KsbhBoxError::new(::std::io::Error::new(
+            ::std::io::ErrorKind::Other,
+            "No SAN DNS names",
+        )));
     }
 
     certs_writer

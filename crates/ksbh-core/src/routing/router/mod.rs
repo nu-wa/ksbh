@@ -1,61 +1,88 @@
-pub mod router_reader;
-pub mod router_writer;
-
 #[cfg(test)]
 pub mod tests;
 
+use ksbh_types::{KsbhHashMap, KsbhHeapStr, KsbhMap};
+
 #[derive(Debug, Clone)]
 pub struct ModuleInnerConfig {
-    pub spec: ::std::sync::Arc<crate::modules::ModuleConfigurationSpec>,
-    pub config_values: crate::modules::ModuleConfigurationValues,
-    pub config_kv_slice: ::std::sync::Arc<Vec<crate::modules::runtime::ModuleKvSlice>>,
+    pub spec: crate::KsbhArc<crate::modules::ModuleConfigurationSpec>,
+    pub config_blob: crate::KsbhArc<crate::KsbhVec<u8>>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct IngressModuleConfig {
-    pub modules: Vec<::std::sync::Arc<str>>,
-    pub excluded_modules: Vec<::std::sync::Arc<str>>,
+    pub modules: crate::KsbhVec<crate::KsbhArc<str>>,
+    pub excluded_modules: crate::KsbhVec<crate::KsbhArc<str>>,
 }
 
 #[derive(Debug, Clone)]
 pub struct RuntimeIngressSnapshot {
-    pub ingress_name: ::std::string::String,
-    pub host: ::std::string::String,
-    pub attached_modules: Vec<::std::string::String>,
-    pub merged_modules: Vec<::std::string::String>,
+    pub ingress_name: KsbhHeapStr,
+    pub host: KsbhHeapStr,
+    pub attached_modules: crate::KsbhVec<KsbhHeapStr>,
+    pub merged_modules: crate::KsbhVec<KsbhHeapStr>,
 }
 
 #[derive(Debug, Clone)]
 pub struct RuntimeModuleSnapshot {
-    pub name: ::std::string::String,
-    pub module_type: crate::modules::ModuleConfigurationType,
+    pub name: KsbhHeapStr,
+    pub module_type: KsbhHeapStr,
     pub global: bool,
     pub config_key_count: usize,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct RuntimeStateSnapshot {
-    pub ingresses: Vec<RuntimeIngressSnapshot>,
-    pub modules: Vec<RuntimeModuleSnapshot>,
+    pub ingresses: crate::KsbhVec<RuntimeIngressSnapshot>,
+    pub modules: crate::KsbhVec<RuntimeModuleSnapshot>,
 }
 
 #[derive(Debug)]
 pub struct Router {
-    hosts: scc::HashMap<ksbh_types::KsbhStr, ::std::sync::Arc<Host>>,
-    module_registry: scc::HashMap<ksbh_types::KsbhStr, ::std::sync::Arc<ModuleInnerConfig>>,
-    global_module_registry: scc::HashMap<ksbh_types::KsbhStr, ::std::sync::Arc<ModuleInnerConfig>>,
-    ingress_module_config: scc::HashMap<::std::sync::Arc<str>, IngressModuleConfig>,
+    hosts: KsbhMap<ksbh_types::KsbhStr, crate::KsbhArc<Host>>,
+    module_registry: KsbhMap<ksbh_types::KsbhStr, crate::KsbhArc<ModuleInnerConfig>>,
+    global_module_registry: KsbhMap<ksbh_types::KsbhStr, crate::KsbhArc<ModuleInnerConfig>>,
+    ingress_module_config: KsbhMap<crate::KsbhArc<str>, IngressModuleConfig>,
+    /// Labels of the ksbh's own namespace, used to evaluate
+    /// `ModuleConfiguration.namespace_selector` against.
+    /// Stored under a single sentinel key (empty string) for interior
+    /// mutability matching the existing `KsbhMap` pattern.
+    ksbh_namespace_labels: KsbhMap<ksbh_types::KsbhStr, KsbhHashMap<ksbh_types::KsbhStr, ksbh_types::KsbhStr>>,
 }
 
 #[derive(Debug, Clone)]
 struct HostEntry {
-    ingress: ::std::sync::Arc<super::ingress::Ingress>,
+    ingress: crate::KsbhArc<super::ingress::Ingress>,
     paths: super::HostPaths,
 }
 
 #[derive(Debug, Clone)]
+struct Contribution {
+    paths: super::HostPaths,
+    ingress: crate::KsbhArc<super::ingress::Ingress>,
+}
+
+#[derive(Debug)]
 pub struct Host {
-    entries: Vec<HostEntry>,
+    merged_paths: super::HostPaths,
+    contributions: KsbhMap<ksbh_types::KsbhStr, Contribution>,
+    entries: crate::KsbhVec<HostEntry>,
+}
+
+impl Clone for Host {
+    fn clone(&self) -> Self {
+        Self {
+            merged_paths: self.merged_paths.clone(),
+            contributions: {
+                let c = KsbhMap::new();
+                for entry in self.contributions.iter() {
+                    c.insert(entry.key().clone(), entry.value().clone());
+                }
+                c
+            },
+            entries: self.entries.clone(),
+        }
+    }
 }
 
 impl Router {
@@ -75,30 +102,27 @@ impl Router {
 
     fn build_merged_ingress_modules(
         &self,
-        ingress_name: &::std::sync::Arc<str>,
+        ingress_name: &crate::KsbhArc<str>,
         module_config: &IngressModuleConfig,
         global_modules: &[super::request_match::RequestMatchModule],
-        module_definitions: &::std::collections::HashMap<
-            ksbh_types::KsbhStr,
-            ::std::sync::Arc<ModuleInnerConfig>,
-        >,
-    ) -> Vec<super::request_match::RequestMatchModule> {
+        module_definitions: &KsbhHashMap<ksbh_types::KsbhStr, crate::KsbhArc<ModuleInnerConfig>>,
+    ) -> crate::KsbhVec<super::request_match::RequestMatchModule> {
         let excluded = module_config.excluded_modules.clone();
-        let route_module_names: Vec<&str> =
+        let route_module_names: crate::KsbhVec<&str> =
             module_config.modules.iter().map(|s| s.as_ref()).collect();
 
-        let mut result: Vec<super::request_match::RequestMatchModule> = global_modules
+        let mut result: crate::KsbhVec<super::request_match::RequestMatchModule> = global_modules
             .iter()
             .filter(|m| {
                 let name = m.name.as_ref();
-                if excluded.iter().any(|e| e.as_ref() == name) {
+                if excluded.iter().any(|e| &**e == name) {
                     if self
                         .global_module_registry
-                        .get_sync(&ksbh_types::KsbhStr::new(name))
+                        .get(&ksbh_types::KsbhStr::from(name))
                         .is_none()
                     {
                         tracing::warn!(
-                            "Excluded module '{}' not found in global modules for ingress '{}'",
+                            "Excluded module '{}' not found in global modules for ingress '{:?}'",
                             name,
                             ingress_name
                         );
@@ -114,14 +138,13 @@ impl Router {
         let mut ingress_modules = Vec::new();
 
         for module_name in &module_config.modules {
-            let key = ksbh_types::KsbhStr::new(module_name.as_ref());
+            let key = ksbh_types::KsbhStr::from(&**module_name);
 
             if let Some(def) = module_definitions.get(&key) {
                 ingress_modules.push(super::request_match::RequestMatchModule {
-                    name: ::std::sync::Arc::new(key.clone()),
+                    name: crate::KsbhArc::new(key.clone()),
                     mod_spec: def.spec.clone(),
-                    config_values: def.config_values.clone(),
-                    config_kv_slice: def.config_kv_slice.clone(),
+                    config_blob: def.config_blob.clone(),
                 });
             }
         }
@@ -132,18 +155,17 @@ impl Router {
         result
     }
 
-    /// Creates a new RouterReader/RouterWriter pair for concurrent access.
-    pub fn create() -> (router_reader::RouterReader, router_writer::RouterWriter) {
-        let shared_router = ::std::sync::Arc::new(Router::default());
+    /// Creates a new RouterRead/RouterWrite pair for concurrent access.
+    pub fn create() -> (
+        crate::KsbhArc<dyn crate::traits::RouterRead>,
+        crate::KsbhArc<dyn crate::traits::RouterWrite>,
+    ) {
+        let shared_router: crate::KsbhArc<Router> = crate::KsbhArc::new(Router::default());
 
-        (
-            router_reader::RouterReader {
-                router: shared_router.clone(),
-            },
-            router_writer::RouterWriter {
-                router: shared_router,
-            },
-        )
+        let inner = shared_router.into_inner();
+        let read: std::sync::Arc<dyn crate::traits::RouterRead> = inner.clone();
+        let write: std::sync::Arc<dyn crate::traits::RouterWrite> = inner;
+        (crate::KsbhArc::from(read), crate::KsbhArc::from(write))
     }
 
     fn find_route(
@@ -153,24 +175,23 @@ impl Router {
         let path = if request.query.path.len() > 1 && request.query.path.ends_with('/') {
             request.query.path.trim_end_matches('/')
         } else {
-            request.query.path.as_str()
+            request.query.path.as_ref()
         };
-        let key = ksbh_types::KsbhStr::new(request.host.as_str());
+        let key = ksbh_types::KsbhStr::from(request.host.as_ref());
 
-        self.hosts
-            .read_sync(&key, |_, host| {
-                for entry in &host.entries {
-                    if let Some(backend) = entry.paths.find(path) {
-                        return Some(super::RequestMatch {
-                            destination: backend.clone(),
-                            modules: entry.ingress.merged_modules.clone(),
-                            peer_options: entry.ingress.peer_options.clone(),
-                        });
-                    }
+        self.hosts.get(&key).and_then(|guard| {
+            let host = guard.value();
+            for entry in host.contributions.iter() {
+                if let Some(backend) = entry.value().paths.find(path) {
+                    return Some(super::RequestMatch {
+                        destination: backend.clone(),
+                        modules: entry.value().ingress.merged_modules.clone(),
+                        peer_options: entry.value().ingress.peer_options.clone(),
+                    });
                 }
-                None
-            })
-            .flatten()
+            }
+            None
+        })
     }
 
     fn upsert_module(
@@ -180,24 +201,21 @@ impl Router {
         config: crate::modules::ModuleConfigurationValues,
         spec: crate::modules::ModuleConfigurationSpec,
     ) {
-        let key = ksbh_types::KsbhStr::new(name);
-        let mut entries = Vec::with_capacity(config.len());
-        for (k, v) in config.iter() {
-            entries.push(crate::modules::runtime::ModuleKvSlice {
-                key: bytes::Bytes::copy_from_slice(k.as_bytes()),
-                value: bytes::Bytes::copy_from_slice(v.as_bytes()),
-            });
-        }
-        let inner = ::std::sync::Arc::new(ModuleInnerConfig {
-            spec: ::std::sync::Arc::new(spec),
-            config_values: config,
-            config_kv_slice: ::std::sync::Arc::new(entries),
+        let key = ksbh_types::KsbhStr::from(name);
+        let pairs: crate::KsbhVec<(&str, &str)> = config
+            .iter()
+            .map(|(k, v)| (k.as_ref(), v.as_ref()))
+            .collect();
+        let blob = ksbh_modules_abi::convert::encode_config_blob(&pairs);
+        let inner = crate::KsbhArc::new(ModuleInnerConfig {
+            spec: crate::KsbhArc::new(spec),
+            config_blob: crate::KsbhArc::new(crate::KsbhVec::from(blob)),
         });
 
         if global {
-            self.global_module_registry.upsert_sync(key, inner);
+            self.global_module_registry.insert(key, inner);
         } else {
-            self.module_registry.upsert_sync(key, inner);
+            self.module_registry.insert(key, inner);
         }
 
         self.record_runtime_state_update("module", "upsert");
@@ -205,10 +223,10 @@ impl Router {
     }
 
     fn delete_module_config(&self, name: &str) {
-        let key = ksbh_types::KsbhStr::new(name);
+        let key = ksbh_types::KsbhStr::from(name);
 
-        self.module_registry.remove_sync(&key);
-        self.global_module_registry.remove_sync(&key);
+        self.module_registry.remove(&key);
+        self.global_module_registry.remove(&key);
 
         self.record_runtime_state_update("module", "delete");
         self.reload_ingresses();
@@ -217,39 +235,88 @@ impl Router {
     fn insert_ingress(
         &self,
         ingress_name: &str,
-        hosts: Vec<(::std::sync::Arc<str>, super::HostPaths)>,
+        namespace: &str,
+        hosts: crate::KsbhVec<(crate::KsbhArc<str>, super::HostPaths)>,
         module_config: IngressModuleConfig,
         peer_options: Option<ksbh_types::providers::proxy::peer_options::PeerOptions>,
     ) {
-        let ingress_name: ::std::sync::Arc<str> = ::std::sync::Arc::from(ingress_name);
+        let ingress_name: crate::KsbhArc<str> =
+            crate::KsbhArc::from(std::sync::Arc::from(ingress_name));
+        let namespace: crate::KsbhArc<str> =
+            crate::KsbhArc::from(std::sync::Arc::from(namespace));
 
         self.ingress_module_config
-            .upsert_sync(ingress_name.clone(), module_config);
+            .insert(ingress_name.clone(), module_config);
 
         let merged_modules = self.get_ingress_modules(&ingress_name);
-        let ingress = ::std::sync::Arc::new(super::ingress::Ingress {
-            name: ingress_name,
+        let ingress = crate::KsbhArc::new(super::ingress::Ingress {
+            name: ingress_name.clone(),
+            namespace: namespace.clone(),
             merged_modules,
             peer_options,
         });
 
-        for (host_name, paths) in hosts {
-            let host_key = ksbh_types::KsbhStr::new(host_name.as_ref());
+        for (host_name, new_paths) in hosts {
+            let host_key = ksbh_types::KsbhStr::from(&*host_name);
+
+            let (merged_paths, entries) = self
+                .hosts
+                .get(&host_key)
+                .map(|guard| {
+                    let host = guard.value();
+                    (host.merged_paths.clone(), host.entries.clone())
+                })
+                .unwrap_or_else(|| (super::HostPaths::default(), crate::KsbhVec::new()));
+
+            let ingress_name_str = (&*ingress_name).to_string();
+
             let new_entry = HostEntry {
                 ingress: ingress.clone(),
-                paths,
+                paths: new_paths.clone(),
             };
 
-            let existing = self
-                .hosts
-                .read_sync(&host_key, |_, host| host.entries.clone());
+            let mut new_entries: crate::KsbhVec<HostEntry> = entries
+                .into_iter()
+                .filter(|e| e.ingress.name != ingress_name)
+                .collect();
+            new_entries.push(new_entry);
 
-            let mut entries = existing.unwrap_or_default();
-            entries.push(new_entry);
+            let contribution = Contribution {
+                paths: new_paths,
+                ingress: ingress.clone(),
+            };
 
-            self.hosts.upsert_sync(
-                ksbh_types::KsbhStr::new(host_name),
-                ::std::sync::Arc::new(Host { entries }),
+            let mut updated_merged = merged_paths;
+            Self::merge_paths_into(
+                &mut updated_merged,
+                &contribution.paths,
+                &ingress_name_str,
+                &host_key,
+            );
+
+            let mut new_contributions: KsbhMap<ksbh_types::KsbhStr, Contribution> =
+                KsbhMap::new();
+
+            if let Some(existing) = self.hosts.get(&host_key) {
+                for entry in existing.contributions.iter() {
+                    if entry.key().as_ref() != ingress_name_str {
+                        new_contributions.insert(entry.key().clone(), entry.value().clone());
+                    }
+                }
+            }
+
+            new_contributions.insert(
+                ksbh_types::KsbhStr::from(&*ingress_name),
+                contribution,
+            );
+
+            self.hosts.insert(
+                host_key,
+                crate::KsbhArc::new(Host {
+                    merged_paths: updated_merged,
+                    contributions: new_contributions,
+                    entries: new_entries,
+                }),
             );
         }
 
@@ -257,42 +324,100 @@ impl Router {
         self.refresh_runtime_metrics();
     }
 
+    fn merge_paths_into(
+        merged: &mut super::HostPaths,
+        new_paths: &super::HostPaths,
+        ingress_name: &str,
+        host_key: &ksbh_types::KsbhStr,
+    ) {
+        for (path, new_dest) in new_paths.exact.iter() {
+            if let Some(existing_dest) = merged.exact.get(path) {
+                if existing_dest != new_dest {
+                    tracing::warn!(
+                        ingress = ingress_name,
+                        host = host_key.as_ref(),
+                        path = path.as_ref(),
+                        existing_backend = ?existing_dest,
+                        new_backend = ?new_dest,
+                        "conflicting exact path from ingress '{}' on host '{}', new ingress wins",
+                        ingress_name,
+                        host_key.as_ref()
+                    );
+                }
+            }
+            merged.exact.insert(path.clone(), new_dest.clone());
+        }
+
+        for (path, new_dest) in new_paths.prefix.iter().cloned() {
+            merged.prefix.push((path.clone(), new_dest));
+        }
+
+        for (path, new_dest) in new_paths.implementation_specific.iter().cloned() {
+            merged.implementation_specific.push((path.clone(), new_dest));
+        }
+    }
+
     fn delete_ingress(&self, ingress_name: &str) {
-        let ingress_name = ::std::sync::Arc::from(ingress_name);
+        let ingress_name_arc = crate::KsbhArc::from(std::sync::Arc::from(ingress_name));
 
-        self.ingress_module_config.remove_sync(&ingress_name);
+        self.ingress_module_config.remove(&ingress_name_arc);
 
-        let mut keys: Vec<ksbh_types::KsbhStr> = Vec::new();
-        let mut entry = self.hosts.begin_sync();
+        let mut keys: crate::KsbhVec<ksbh_types::KsbhStr> = crate::KsbhVec::new();
 
-        while let Some(occupied_entry) = entry {
-            keys.push(occupied_entry.key().clone());
-
-            entry = occupied_entry.next_sync();
+        for entry in self.hosts.iter() {
+            keys.push(entry.key().clone());
         }
 
         for key in keys {
-            let entries = match self.hosts.read_sync(&key, |_, host| host.entries.clone()) {
-                Some(e) => e,
-                None => continue,
+            // Hold the read guard only for the iteration; iterate
+            // host.contributions by reference to avoid KsbhMap::clone()
+            // (KsbhMap's Clone impl panics). The guard is dropped at
+            // the end of this scope so the self.hosts.insert/remove
+            // below is not blocked by a borrow conflict.
+            let (new_contributions, new_entries, new_merged) = {
+                let Some(host_guard) = self.hosts.get(&key) else { continue };
+                let host = host_guard.value();
+
+                if !host.contributions.contains_key(&*ingress_name_arc) {
+                    continue;
+                }
+
+                let entries = host.entries.clone();
+                let new_entries: crate::KsbhVec<_> = entries
+                    .into_iter()
+                    .filter(|e| e.ingress.name != ingress_name_arc)
+                    .collect();
+
+                let mut new_contributions: KsbhMap<ksbh_types::KsbhStr, Contribution> =
+                    KsbhMap::new();
+                for entry in host.contributions.iter() {
+                    if entry.key().as_ref() != &*ingress_name_arc {
+                        new_contributions.insert(entry.key().clone(), entry.value().clone());
+                    }
+                }
+
+                let mut new_merged = super::HostPaths::default();
+                for c in new_contributions.iter() {
+                    Self::merge_paths_into(
+                        &mut new_merged,
+                        &c.value().paths,
+                        c.key().as_ref(),
+                        &key,
+                    );
+                }
+
+                (new_contributions, new_entries, new_merged)
             };
+            // host_guard dropped here; safe to insert/remove.
 
-            let before = entries.len();
-            let new_entries: Vec<_> = entries
-                .into_iter()
-                .filter(|e| e.ingress.name != ingress_name)
-                .collect();
-
-            if new_entries.len() == before {
-                continue;
-            }
-
-            if new_entries.is_empty() {
-                self.hosts.remove_sync(&key);
+            if new_contributions.is_empty() {
+                self.hosts.remove(&key);
             } else {
-                self.hosts.upsert_sync(
+                self.hosts.insert(
                     key,
-                    ::std::sync::Arc::new(Host {
+                    crate::KsbhArc::new(Host {
+                        merged_paths: new_merged,
+                        contributions: new_contributions,
                         entries: new_entries,
                     }),
                 );
@@ -305,62 +430,58 @@ impl Router {
 
     fn get_ingress_modules(
         &self,
-        ingress_name: &::std::sync::Arc<str>,
+        ingress_name: &crate::KsbhArc<str>,
     ) -> super::request_match::RequestMatchModules {
         let module_config = self
             .ingress_module_config
-            .read_sync(ingress_name, |_, v| v.clone())
+            .get(ingress_name)
+            .map(|guard| guard.value().clone())
             .unwrap_or_default();
 
         let global_modules = self.get_global_modules();
-        let mut module_definitions: ::std::collections::HashMap<
+        let mut module_definitions: KsbhHashMap<
             ksbh_types::KsbhStr,
-            ::std::sync::Arc<ModuleInnerConfig>,
-        > = ::std::collections::HashMap::new();
-        let mut entry = self.module_registry.begin_sync();
+            crate::KsbhArc<ModuleInnerConfig>,
+        > = KsbhHashMap::new();
 
-        while let Some(occupied_entry) = entry {
-            module_definitions.insert(occupied_entry.key().clone(), occupied_entry.get().clone());
-            entry = occupied_entry.next_sync();
+        for entry in self.module_registry.iter() {
+            module_definitions.insert(entry.key().clone(), entry.value().clone());
         }
 
-        self.build_merged_ingress_modules(
-            ingress_name,
-            &module_config,
-            &global_modules,
-            &module_definitions,
-        )
-        .into()
+        crate::KsbhArc::from(std::sync::Arc::from(
+            self.build_merged_ingress_modules(
+                ingress_name,
+                &module_config,
+                &global_modules,
+                &module_definitions,
+            )
+            .into_inner(),
+        ))
     }
 
     fn reload_ingresses(&self) {
         let global_modules = self.get_global_modules();
 
-        let mut module_definitions: ::std::collections::HashMap<
+        let mut module_definitions: KsbhHashMap<
             ksbh_types::KsbhStr,
-            ::std::sync::Arc<ModuleInnerConfig>,
-        > = ::std::collections::HashMap::new();
-        let mut entry = self.module_registry.begin_sync();
+            crate::KsbhArc<ModuleInnerConfig>,
+        > = KsbhHashMap::new();
 
-        while let Some(occupied_entry) = entry {
-            module_definitions.insert(occupied_entry.key().clone(), occupied_entry.get().clone());
-
-            entry = occupied_entry.next_sync();
+        for entry in self.module_registry.iter() {
+            module_definitions.insert(entry.key().clone(), entry.value().clone());
         }
 
-        let mut ingress_configs: Vec<(::std::sync::Arc<str>, IngressModuleConfig)> = Vec::new();
-        let mut entry = self.ingress_module_config.begin_sync();
+        let mut ingress_configs: crate::KsbhVec<(crate::KsbhArc<str>, IngressModuleConfig)> =
+            crate::KsbhVec::new();
 
-        while let Some(occupied_entry) = entry {
-            ingress_configs.push((occupied_entry.key().clone(), occupied_entry.get().clone()));
-
-            entry = occupied_entry.next_sync();
+        for entry in self.ingress_module_config.iter() {
+            ingress_configs.push((entry.key().clone(), entry.value().clone()));
         }
 
-        let mut ingress_modules: ::std::collections::HashMap<
-            ::std::sync::Arc<str>,
+        let mut ingress_modules: KsbhHashMap<
+            crate::KsbhArc<str>,
             super::request_match::RequestMatchModules,
-        > = ::std::collections::HashMap::new();
+        > = KsbhHashMap::new();
 
         for (ingress_name, module_config) in ingress_configs {
             let list = self.build_merged_ingress_modules(
@@ -370,46 +491,100 @@ impl Router {
                 &module_definitions,
             );
 
-            ingress_modules.insert(ingress_name, list.into());
+            ingress_modules.insert(
+                ingress_name,
+                crate::KsbhArc::from(std::sync::Arc::from(list.into_inner())),
+            );
         }
 
-        let mut host_keys: Vec<ksbh_types::KsbhStr> = Vec::new();
-        let mut entry = self.hosts.begin_sync();
+        let mut host_keys: crate::KsbhVec<ksbh_types::KsbhStr> = crate::KsbhVec::new();
 
-        while let Some(occupied_entry) = entry {
-            host_keys.push(occupied_entry.key().clone());
-
-            entry = occupied_entry.next_sync();
+        for entry in self.hosts.iter() {
+            host_keys.push(entry.key().clone());
         }
 
         for key in host_keys {
-            let entries = match self.hosts.read_sync(&key, |_, host| host.entries.clone()) {
-                Some(e) => e,
-                None => continue,
-            };
+            // Hold the read guard only for the iteration; iterate
+            // host.contributions by reference to avoid KsbhMap::clone()
+            // (KsbhMap's Clone impl panics). The guard is dropped at
+            // the end of this scope so the self.hosts.insert below is
+            // not blocked by a borrow conflict.
+            let (new_contributions, new_merged, new_entries) = {
+                let Some(host_guard) = self.hosts.get(&key) else { continue };
+                let host = host_guard.value();
 
-            let new_entries: Vec<HostEntry> = entries
-                .into_iter()
-                .map(|entry| {
+                let mut new_contributions: KsbhMap<ksbh_types::KsbhStr, Contribution> =
+                    KsbhMap::new();
+                let mut new_merged = super::HostPaths::default();
+
+                for entry in host.contributions.iter() {
+                    let ingress_name_arc = entry.value().ingress.name.clone();
+                    let contrib = entry.value();
                     let merged = ingress_modules
-                        .get(&entry.ingress.name)
+                        .get(&ingress_name_arc)
                         .cloned()
-                        .unwrap_or_else(|| ::std::sync::Arc::from(global_modules.clone()));
+                        .unwrap_or_else(|| {
+                            crate::KsbhArc::from(std::sync::Arc::from(
+                                global_modules.clone().into_inner(),
+                            ))
+                        });
 
-                    HostEntry {
-                        ingress: ::std::sync::Arc::new(super::ingress::Ingress {
-                            name: entry.ingress.name.clone(),
-                            merged_modules: merged,
-                            peer_options: entry.ingress.peer_options.clone(),
-                        }),
-                        paths: entry.paths,
-                    }
-                })
-                .collect();
+                    let updated_ingress = crate::KsbhArc::new(super::ingress::Ingress {
+                        name: contrib.ingress.name.clone(),
+                        namespace: contrib.ingress.namespace.clone(),
+                        merged_modules: merged,
+                        peer_options: contrib.ingress.peer_options.clone(),
+                    });
 
-            self.hosts.upsert_sync(
+                    let updated_contrib = Contribution {
+                        paths: contrib.paths.clone(),
+                        ingress: updated_ingress,
+                    };
+
+                    Self::merge_paths_into(
+                        &mut new_merged,
+                        &contrib.paths,
+                        ingress_name_arc.as_ref(),
+                        &key,
+                    );
+
+                    new_contributions.insert(ksbh_types::KsbhStr::from(&*ingress_name_arc), updated_contrib);
+                }
+
+                let entries = host.entries.clone();
+                let new_entries: crate::KsbhVec<HostEntry> = entries
+                    .into_iter()
+                    .map(|entry| {
+                        let merged = ingress_modules
+                            .get(&entry.ingress.name)
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                crate::KsbhArc::from(std::sync::Arc::from(
+                                    global_modules.clone().into_inner(),
+                                ))
+                            });
+
+                        HostEntry {
+                            ingress: crate::KsbhArc::new(super::ingress::Ingress {
+                                name: entry.ingress.name.clone(),
+                                namespace: entry.ingress.namespace.clone(),
+                                merged_modules: merged,
+                                peer_options: entry.ingress.peer_options.clone(),
+                            }),
+                            paths: entry.paths,
+                        }
+                    })
+                    .collect();
+
+                (new_contributions, new_merged, new_entries)
+            };
+            // host_guard dropped here; safe to insert.
+
+            self.hosts.insert(
                 key,
-                ::std::sync::Arc::new(Host {
+                crate::KsbhArc::new(Host {
+                    merged_paths: new_merged,
+                    contributions: new_contributions,
                     entries: new_entries,
                 }),
             );
@@ -419,20 +594,92 @@ impl Router {
         self.refresh_runtime_metrics();
     }
 
-    fn get_global_modules(&self) -> Vec<super::request_match::RequestMatchModule> {
-        let mut result = Vec::new();
-        let mut entry = self.global_module_registry.begin_sync();
+    fn labels_match_selector(
+        labels: &KsbhHashMap<ksbh_types::KsbhStr, ksbh_types::KsbhStr>,
+        selector: &k8s_openapi::apimachinery::pkg::apis::meta::v1::LabelSelector,
+    ) -> bool {
+        if let Some(match_labels) = &selector.match_labels {
+            for (key, value) in match_labels {
+                let key_str = key.as_str();
+                let value_str = value.as_str();
+                match labels.get(&ksbh_types::KsbhStr::from(key_str)) {
+                    Some(v) if v.as_str() == value_str => {}
+                    _ => return false,
+                }
+            }
+        }
 
-        while let Some(occupied_entry) = entry {
-            let inner = occupied_entry.get();
+        if let Some(match_expressions) = &selector.match_expressions {
+            for req in match_expressions {
+                let key_str = req.key.as_str();
+                let label_value = labels.get(&ksbh_types::KsbhStr::from(key_str));
+
+                match req.operator.as_str() {
+                    "In" => {
+                        let values = req.values.as_ref();
+                        let Some(values) = values else {
+                            return false;
+                        };
+                        let Some(lv) = label_value else {
+                            return false;
+                        };
+                        if !values.iter().any(|v| v.as_str() == lv.as_str()) {
+                            return false;
+                        }
+                    }
+                    "NotIn" => {
+                        let values = req.values.as_ref();
+                        let Some(values) = values else {
+                            return false;
+                        };
+                        let Some(lv) = label_value else {
+                            continue;
+                        };
+                        if values.iter().any(|v| v.as_str() == lv.as_str()) {
+                            return false;
+                        }
+                    }
+                    "Exists" => {
+                        if label_value.is_none() {
+                            return false;
+                        }
+                    }
+                    "DoesNotExist" => {
+                        if label_value.is_some() {
+                            return false;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        true
+    }
+
+    fn get_global_modules(
+        &self,
+    ) -> crate::KsbhVec<super::request_match::RequestMatchModule> {
+        let mut result = crate::KsbhVec::new();
+
+        for entry in self.global_module_registry.iter() {
+            let inner = entry.value();
+            if let Some(selector) = &inner.spec.namespace_selector {
+                let labels = self
+                    .ksbh_namespace_labels
+                    .iter()
+                    .next()
+                    .map(|entry| entry.value().clone())
+                    .unwrap_or_default();
+                if !Self::labels_match_selector(&labels, selector) {
+                    continue;
+                }
+            }
             result.push(super::request_match::RequestMatchModule {
-                name: ::std::sync::Arc::new(occupied_entry.key().clone()),
+                name: crate::KsbhArc::new(entry.key().clone()),
                 mod_spec: inner.spec.clone(),
-                config_values: inner.config_values.clone(),
-                config_kv_slice: inner.config_kv_slice.clone(),
+                config_blob: inner.config_blob.clone(),
             });
-
-            entry = occupied_entry.next_sync();
         }
 
         Self::sort_request_match_modules(&mut result);
@@ -440,65 +687,97 @@ impl Router {
         result
     }
 
+    /// Replace the ksbh's own namespace labels, used to evaluate
+    /// `ModuleConfiguration.namespace_selector` against. Triggers a full
+    /// reload of ingresses so existing host contributions pick up the new
+    /// global-module chain.
+    pub fn update_ksbh_namespace_labels(
+        &self,
+        labels: KsbhHashMap<ksbh_types::KsbhStr, ksbh_types::KsbhStr>,
+    ) {
+        // Replace the entire map (snapshot, not merge — labels are absolute).
+        self.ksbh_namespace_labels.clear();
+        // Insert with sentinel key "".
+        self.ksbh_namespace_labels.insert(
+            ksbh_types::KsbhStr::from(""),
+            labels,
+        );
+        // CRITICAL: re-merge global modules into all host contributions,
+        // since Ingress::merged_modules is captured at insert_ingress time
+        // and only refreshed by reload_ingresses. Without this, label
+        // changes leave existing ingresses with stale global-module chains.
+        self.reload_ingresses();
+    }
+
+    fn get_all_global_modules(&self) -> crate::KsbhVec<super::request_match::RequestMatchModule> {
+        let mut result = crate::KsbhVec::new();
+        for entry in self.global_module_registry.iter() {
+            let inner = entry.value();
+            result.push(super::request_match::RequestMatchModule {
+                name: crate::KsbhArc::new(entry.key().clone()),
+                mod_spec: inner.spec.clone(),
+                config_blob: inner.config_blob.clone(),
+            });
+        }
+        Self::sort_request_match_modules(&mut result);
+        result
+    }
+
     fn snapshot_runtime_state(&self) -> RuntimeStateSnapshot {
         let mut snapshot = RuntimeStateSnapshot::default();
 
-        let mut module_entry = self.global_module_registry.begin_sync();
-        while let Some(occupied_entry) = module_entry {
-            let inner = occupied_entry.get();
+        for entry in self.global_module_registry.iter() {
+            let inner = entry.value();
             snapshot.modules.push(RuntimeModuleSnapshot {
-                name: occupied_entry.key().to_string(),
-                module_type: inner.spec.r#type.clone(),
+                name: entry.key().to_string().into(),
+                module_type: inner.spec.r#type.clone().into(),
                 global: true,
-                config_key_count: inner.config_values.len(),
+                config_key_count: ksbh_modules_abi::convert::config_blob_entry_count(
+                    &inner.config_blob,
+                ),
             });
-
-            module_entry = occupied_entry.next_sync();
         }
 
-        let mut module_entry = self.module_registry.begin_sync();
-        while let Some(occupied_entry) = module_entry {
-            let inner = occupied_entry.get();
+        for entry in self.module_registry.iter() {
+            let inner = entry.value();
             snapshot.modules.push(RuntimeModuleSnapshot {
-                name: occupied_entry.key().to_string(),
-                module_type: inner.spec.r#type.clone(),
+                name: entry.key().to_string().into(),
+                module_type: inner.spec.r#type.clone().into(),
                 global: false,
-                config_key_count: inner.config_values.len(),
+                config_key_count: ksbh_modules_abi::convert::config_blob_entry_count(
+                    &inner.config_blob,
+                ),
             });
-
-            module_entry = occupied_entry.next_sync();
         }
 
-        let mut host_entry = self.hosts.begin_sync();
-        while let Some(occupied_entry) = host_entry {
-            let host_name = occupied_entry.key().to_string();
-            let host = occupied_entry.get();
+        for entry in self.hosts.iter() {
+            let host_name = entry.key().to_string();
+            let host = entry.value();
 
-            for entry in &host.entries {
-                let ingress_name = entry.ingress.name.to_string();
+            for entry_item in &host.entries {
+                let ingress_name = entry_item.ingress.name.to_string();
                 let ingress_config = self
                     .ingress_module_config
-                    .read_sync(&entry.ingress.name, |_, value| value.clone())
+                    .get(&entry_item.ingress.name)
+                    .map(|guard| guard.value().clone())
                     .unwrap_or_default();
 
                 snapshot.ingresses.push(RuntimeIngressSnapshot {
-                    ingress_name,
-                    host: host_name.clone(),
+                    ingress_name: ingress_name.into(),
+                    host: host_name.clone().into(),
                     attached_modules: ingress_config
                         .modules
                         .iter()
-                        .map(|name| name.to_string())
+                        .map(|name: &crate::KsbhArc<str>| name.to_string().into())
                         .collect(),
-                    merged_modules: entry
+                    merged_modules: entry_item
                         .ingress
                         .merged_modules
                         .iter()
-                        .map(|module| module.name.to_string())
+                        .map(|module| module.name.to_string().into())
                         .collect(),
                 });
             }
-
-            host_entry = occupied_entry.next_sync();
         }
 
         snapshot
@@ -518,26 +797,72 @@ impl Router {
 impl Default for Router {
     fn default() -> Self {
         Self {
-            hosts: scc::HashMap::new(),
-            module_registry: scc::HashMap::new(),
-            global_module_registry: scc::HashMap::new(),
-            ingress_module_config: scc::HashMap::new(),
+            hosts: KsbhMap::new(),
+            module_registry: KsbhMap::new(),
+            global_module_registry: KsbhMap::new(),
+            ingress_module_config: KsbhMap::new(),
+            ksbh_namespace_labels: KsbhMap::new(),
         }
     }
 }
 
-impl From<&::std::sync::Arc<Router>> for router_reader::RouterReader {
-    fn from(value: &::std::sync::Arc<Router>) -> Self {
-        Self {
-            router: ::std::sync::Arc::clone(value),
-        }
+impl crate::traits::RouterRead for Router {
+    fn find_route(
+        &self,
+        request: &ksbh_types::requests::http_request::HttpRequest,
+    ) -> Option<super::request_match::RequestMatch> {
+        self.find_route(request)
+    }
+
+    fn get_global_modules_configs(
+        &self,
+    ) -> crate::KsbhVec<super::request_match::RequestMatchModule> {
+        self.get_all_global_modules()
+    }
+
+    fn snapshot_runtime_state(&self) -> RuntimeStateSnapshot {
+        self.snapshot_runtime_state()
     }
 }
 
-impl From<&::std::sync::Arc<Router>> for router_writer::RouterWriter {
-    fn from(value: &::std::sync::Arc<Router>) -> Self {
-        Self {
-            router: ::std::sync::Arc::clone(value),
-        }
+impl crate::traits::RouterWrite for Router {
+    fn upsert_module(
+        &self,
+        name: &str,
+        global: bool,
+        config: crate::modules::ModuleConfigurationValues,
+        spec: crate::modules::ModuleConfigurationSpec,
+    ) {
+        self.upsert_module(name, global, config, spec);
+    }
+
+    fn delete_module_config(&self, name: &str) {
+        self.delete_module_config(name);
+    }
+
+    fn insert_ingress(
+        &self,
+        ingress_name: &str,
+        namespace: &str,
+        hosts: crate::KsbhVec<(crate::KsbhArc<str>, super::HostPaths)>,
+        module_config: IngressModuleConfig,
+        peer_options: Option<ksbh_types::providers::proxy::peer_options::PeerOptions>,
+    ) {
+        self.insert_ingress(ingress_name, namespace, hosts, module_config, peer_options);
+    }
+
+    fn delete_ingress(&self, ingress_name: &str) {
+        self.delete_ingress(ingress_name);
+    }
+
+    fn reload_ingresses(&self) {
+        self.reload_ingresses();
+    }
+
+    fn update_ksbh_namespace_labels(
+        &self,
+        labels: KsbhHashMap<ksbh_types::KsbhStr, ksbh_types::KsbhStr>,
+    ) {
+        self.update_ksbh_namespace_labels(labels);
     }
 }

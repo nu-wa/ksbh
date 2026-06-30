@@ -1,0 +1,28 @@
+apiVersion: modules.ksbh.rs/v1
+kind: ModuleConfiguration
+metadata:
+  name: two-hosts-app-pow
+  labels:
+    test: two-hosts
+spec:
+  name: two-hosts-app-pow
+  type: proof-of-work
+  weight: 100
+  global: false
+  requiresBody: true
+  secretRef:
+    name: two-hosts-app-pow-secret
+    namespace: ksbh
+---
+apiVersion: modules.ksbh.rs/v1
+kind: ModuleConfiguration
+metadata:
+  name: two-hosts-admin-http-to-https
+  labels:
+    test: two-hosts
+spec:
+  name: two-hosts-admin-http-to-https
+  type: http-to-https
+  weight: 100
+  global: false
+  requiresBody: false

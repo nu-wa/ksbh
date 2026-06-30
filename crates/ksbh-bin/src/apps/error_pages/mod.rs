@@ -27,20 +27,21 @@ impl ::std::fmt::Display for ErrorPagesAppError {
 }
 
 pub struct ErrorPagesApp {
-    templates: scc::HashMap<&'static str, String>,
+    templates: ksbh_types::KsbhMap<&'static str, ksbh_types::KsbhHeapStr>,
 }
 
 impl ErrorPagesApp {
     pub fn new() -> Result<Self, ErrorPagesAppError> {
-        let templates = scc::HashMap::with_capacity(7);
+        let templates = ksbh_types::KsbhMap::with_capacity(7);
 
         for page in ["400", "401", "403", "404", "405", "500", "502"] {
             let rendered = ksbh_ui::error_pages::render_error_page_html(page).ok_or_else(|| {
-                ErrorPagesAppError::Internal(ksbh_types::KsbhStr::new(format!(
+                ErrorPagesAppError::Internal(ksbh_types::KsbhStr::from(format!(
                     "missing or failed to render static error template for code {page}"
                 )))
             })?;
-            templates.upsert_sync(page, rendered);
+            let rendered = ksbh_types::KsbhHeapStr::from(rendered);
+            templates.insert(page, rendered);
         }
 
         Ok(Self { templates })
@@ -53,7 +54,7 @@ impl ErrorPagesApp {
         head_only: bool,
     ) -> Option<pingora::apps::ReusedHttpStream> {
         let page = ERROR_PAGES.iter().find(|(c, _)| *c == code)?.1;
-        let body = bytes::Bytes::copy_from_slice(self.templates.get_sync(page)?.as_bytes());
+        let body = bytes::Bytes::copy_from_slice(self.templates.get(page)?.as_bytes());
         let status = http::StatusCode::from_u16(code).ok()?;
         let mut response_header = pingora::http::ResponseHeader::build(status, None).ok()?;
 
@@ -87,7 +88,7 @@ impl ErrorPagesApp {
         mut session: pingora::protocols::http::ServerSession,
         head_only: bool,
     ) -> Option<pingora::apps::ReusedHttpStream> {
-        let body = bytes::Bytes::copy_from_slice(self.templates.get_sync("405")?.as_bytes());
+        let body = bytes::Bytes::copy_from_slice(self.templates.get("405")?.as_bytes());
         let mut response_header =
             pingora::http::ResponseHeader::build(http::StatusCode::METHOD_NOT_ALLOWED, None)
                 .ok()?;

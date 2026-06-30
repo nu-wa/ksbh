@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 askama = { workspace = true }
@@ -21,5 +21,12 @@ anyhow = { workspace = true }
 
 # KSBH
 ksbh-modules-sdk = { path = "../../ksbh-modules-sdk/" }
-ksbh-core = { path = "../../ksbh-core/" }
 ksbh-ui = { path = "../../ksbh-ui/" }
+
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "proof_of_work"
+harness = false
+path = "benches/proof_of_work.rs"

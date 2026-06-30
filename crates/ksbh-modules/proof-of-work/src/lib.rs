@@ -5,15 +5,15 @@
 //! `/pow` endpoint handles verification.
 //! Completion state stored in session for 24 hours.
 
-use ksbh_modules_sdk::{module_definition, export_module};
+use ksbh_modules_sdk::{export_module, module_definition};
 
-mod templates;
+pub mod templates;
 
 const POW_PATH: &str = "/pow";
 const CHALLENGE_COMPLETE_KEY: &str = "challenge_complete";
 const ONE_DAY: i64 = 86400;
 
-fn build_pow_path(internal_path: &str) -> ::std::string::String {
+pub fn build_pow_path(internal_path: &str) -> ::std::string::String {
     let normalized_internal_path = internal_path.trim_end_matches('/');
 
     if normalized_internal_path.is_empty() {
@@ -23,7 +23,14 @@ fn build_pow_path(internal_path: &str) -> ::std::string::String {
     }
 }
 
-fn create_challenge(
+pub fn verify_pow(challenge: &str, nonce: u64, difficulty: usize) -> bool {
+    let mut sha = <sha2::Sha256 as sha2::Digest>::new();
+    sha2::Digest::update(&mut sha, format!("{}{}", challenge, nonce));
+    let hash = hex::encode(sha2::Digest::finalize(sha));
+    hash.starts_with(&"0".repeat(difficulty))
+}
+
+pub fn create_challenge(
     secret_slice: &[u8; 32],
     reputation_key: &[u8],
     issued_at: u64,
@@ -71,7 +78,10 @@ pub fn process(
     // Challenged submission
     if ctx.request_info.path == full_pow_path {
         if ctx.request_info.method != "GET" {
-            return ksbh_modules_sdk::text_response(http::StatusCode::BAD_REQUEST, "Invalid METHOD");
+            return ksbh_modules_sdk::text_response(
+                http::StatusCode::BAD_REQUEST,
+                "Invalid METHOD",
+            );
         }
 
         let challenge = ctx
@@ -144,7 +154,7 @@ pub fn process(
             );
         }
 
-        let now = ksbh_core::utils::current_unix_time() as u64;
+        let now = ctx.now().as_secs();
         if now > iat + 300 {
             return ksbh_modules_sdk::text_response(
                 http::StatusCode::BAD_REQUEST,
@@ -152,20 +162,13 @@ pub fn process(
             );
         }
 
-        let mut sha = <sha2::Sha256 as sha2::Digest>::new();
-        sha2::Digest::update(&mut sha, format!("{}{}", challenge, nonce));
-        let hash = hex::encode(sha2::Digest::finalize(sha));
-
-        if !hash.starts_with(&"0".repeat(effective_difficulty)) {
-            return ksbh_modules_sdk::text_response(
-                http::StatusCode::BAD_REQUEST,
-                "Invalid proof",
-            );
+        if !verify_pow(&challenge, nonce, effective_difficulty) {
+            return ksbh_modules_sdk::text_response(http::StatusCode::BAD_REQUEST, "Invalid proof");
         }
 
         ctx.reputation_good_boy()?;
 
-        let challenge_complete = ksbh_core::utils::current_unix_time().to_string();
+        let challenge_complete = ctx.now().as_secs().to_string();
         ctx.session_set(
             CHALLENGE_COMPLETE_KEY,
             challenge_complete.as_bytes(),
@@ -194,7 +197,7 @@ pub fn process(
     }
 
     if let Some(ts) = ctx.session_get_parse::<i64>(CHALLENGE_COMPLETE_KEY)? {
-        let now = ksbh_core::utils::current_unix_time();
+        let now = ctx.now().as_secs() as i64;
         if now <= ts + ONE_DAY {
             return Ok(ksbh_modules_sdk::ModuleResult::Pass);
         }
@@ -208,9 +211,13 @@ pub fn process(
         .unwrap_or(4);
     let score = ctx.reputation_score()?.unwrap_or(0);
     let effective_difficulty = base_difficulty + ((score / 100) as usize);
-    let issued_at = ksbh_core::utils::current_unix_time() as u64;
-    let challenge =
-        create_challenge(secret_slice, ctx.reputation_key, issued_at, effective_difficulty);
+    let issued_at = ctx.now().as_secs();
+    let challenge = create_challenge(
+        secret_slice,
+        ctx.reputation_key,
+        issued_at,
+        effective_difficulty,
+    );
 
     let redirect_to = ctx.request_info.uri;
     let pow_action_url = if let Some(cookie_domain) = ctx.config.get("cookie_domain") {
@@ -254,10 +261,7 @@ mod tests {
 
     #[test]
     fn pow_path_with_internal_path() {
-        assert_eq!(
-            build_pow_path("/_ksbh_internal"),
-            "/_ksbh_internal/pow"
-        );
+        assert_eq!(build_pow_path("/_ksbh_internal"), "/_ksbh_internal/pow");
     }
 
     #[test]
@@ -267,10 +271,7 @@ mod tests {
 
     #[test]
     fn pow_path_no_leading_slash_internal() {
-        assert_eq!(
-            build_pow_path("_internal"),
-            "_internal/pow"
-        );
+        assert_eq!(build_pow_path("_internal"), "_internal/pow");
     }
 
     #[test]
@@ -329,7 +330,11 @@ mod tests {
         let secret = [42u8; 32];
         let challenge = create_challenge(&secret, b"test", 1700000, 4);
         let parts: Vec<&str> = challenge.split('.').collect();
-        assert_eq!(parts.len(), 3, "challenge should have 3 dot-separated parts");
+        assert_eq!(
+            parts.len(),
+            3,
+            "challenge should have 3 dot-separated parts"
+        );
         // First part should be the iat (issued_at timestamp)
         assert_eq!(parts[0], "1700000");
         // Second part should be the difficulty
@@ -410,8 +415,14 @@ mod tests {
     fn challenge_template_renders() {
         let html = templates::render_challenge("1000.4.abc123", 4, "/pow?redirect_to=/")
             .expect("template render");
-        assert!(html.contains("1000.4.abc123"), "html should contain challenge");
-        assert!(html.contains("<html") || html.contains("<!DOCTYPE"), "should be HTML");
+        assert!(
+            html.contains("1000.4.abc123"),
+            "html should contain challenge"
+        );
+        assert!(
+            html.contains("<html") || html.contains("<!DOCTYPE"),
+            "should be HTML"
+        );
     }
 
     #[test]
@@ -419,7 +430,10 @@ mod tests {
         let html = templates::render_challenge("2000.8.xyz789", 8, "/_internal/pow")
             .expect("template render");
         // The template should reference the difficulty somewhere
-        assert!(html.contains("2000.8.xyz789"), "html should contain challenge string");
+        assert!(
+            html.contains("2000.8.xyz789"),
+            "html should contain challenge string"
+        );
     }
 
     // ── Constants ─────────────────────────────────────────────────────
@@ -438,7 +452,10 @@ mod tests {
 export_module!(
     process,
     module_definition!(
-        ksbh_modules_sdk::abi::prelude::KSBHModuleKind::POW,
-        [ksbh_modules_sdk::RequestStage::Request, ksbh_modules_sdk::RequestStage::BeforeRouting]
+        "proof-of-work",
+        [
+            ksbh_modules_sdk::RequestStage::Request,
+            ksbh_modules_sdk::RequestStage::BeforeRouting
+        ]
     )
 );

@@ -1,19 +1,13 @@
 use ksbh_modules_abi::prelude::*;
 use ksbh_modules_abi::request_info::RequestInfo as AbiRequestInfo;
 use ksbh_modules_abi::types::ModuleContext as AbiModuleContext;
-use ksbh_modules_sdk::{ModuleError, ModuleResult};
+use ksbh_modules_sdk::{ModuleError, ModuleResult, RequestModifications};
 
 // ── Stub host function pointers ──────────────────────────────────────
 
-unsafe extern "C" fn stub_log(
-    _: KSBHHostCtxHandle,
-    _: LogLevel,
-    _: KSBHBytes,
-) -> KSBHHostFnReturn {
+unsafe extern "C" fn stub_log(_: KSBHHostCtxHandle, _: LogLevel, _: KSBHBytes) -> KSBHHostFnReturn {
     KSBHHostFnReturn::Success
 }
-
-unsafe extern "C" fn stub_free_bytes(_: KSBHHostCtxHandle, _: KSBHBytes) {}
 
 unsafe extern "C" fn stub_reputation_good_boy(_: KSBHHostCtxHandle) -> KSBHHostFnReturn {
     KSBHHostFnReturn::Success
@@ -40,16 +34,20 @@ unsafe extern "C" fn stub_signal_get(
     KSBHHostFnReturn::Success
 }
 
-unsafe extern "C" fn stub_session_get(
+unsafe extern "C" fn stub_storage_get(
     _: KSBHHostCtxHandle,
+    _: KSBHStorageScope,
+    _: KSBHBytes,
     _: KSBHBytes,
     _out: *mut KSBHBytes,
 ) -> KSBHHostFnReturn {
     KSBHHostFnReturn::NotFound
 }
 
-unsafe extern "C" fn stub_session_set(
+unsafe extern "C" fn stub_storage_set(
     _: KSBHHostCtxHandle,
+    _: KSBHStorageScope,
+    _: KSBHBytes,
     _: KSBHBytes,
     _: KSBHBytes,
     _: u64,
@@ -57,19 +55,11 @@ unsafe extern "C" fn stub_session_set(
     KSBHHostFnReturn::Success
 }
 
-unsafe extern "C" fn stub_session_shared_get(
+unsafe extern "C" fn stub_storage_delete(
     _: KSBHHostCtxHandle,
-    _: KSBHBytes,
-    _out: *mut KSBHBytes,
-) -> KSBHHostFnReturn {
-    KSBHHostFnReturn::NotFound
-}
-
-unsafe extern "C" fn stub_session_shared_set(
-    _: KSBHHostCtxHandle,
+    _: KSBHStorageScope,
     _: KSBHBytes,
     _: KSBHBytes,
-    _: u64,
 ) -> KSBHHostFnReturn {
     KSBHHostFnReturn::Success
 }
@@ -99,11 +89,11 @@ fn make_req_info() -> Box<AbiRequestInfo> {
 
 fn build_minimal_abi_ctx(req_info: &AbiRequestInfo) -> AbiModuleContext {
     AbiModuleContext {
-        host_ctx: KSBHHostCtxHandle { inner: 1 },
-        config: KSBHSliceKVStrings {
-            ptr: EMPTY_KV.as_ptr(),
-            len: 0,
+        host_ctx: KSBHHostCtxHandle {
+            inner: std::ptr::null_mut(),
         },
+        config_ptr: EMPTY_BYTE.as_ptr(),
+        config_len: 0,
         headers: KSBHSliceKVStrings {
             ptr: EMPTY_KV.as_ptr(),
             len: 0,
@@ -116,18 +106,19 @@ fn build_minimal_abi_ctx(req_info: &AbiRequestInfo) -> AbiModuleContext {
         cookie_header: KSBHString::from_str(""),
         reputation_key: KSBHBytes::from_slice(&[]),
         internal_path: KSBHString::from_str("/_internal"),
-        session_id: SessionID {
-            inner: [0u8; 16],
+        session_id: SessionID { inner: [0u8; 16] },
+        response_status: 0,
+        response_headers: KSBHSliceKVStrings {
+            ptr: std::ptr::null(),
+            len: 0,
         },
         h_log_fn: stub_log,
-        h_free_bytes: stub_free_bytes,
         h_reputation_good_boy_fn: stub_reputation_good_boy,
         h_reputation_get_score_fn: stub_reputation_get_score,
         h_signal_get_fn: stub_signal_get,
-        h_session_get_fn: stub_session_get,
-        h_session_set_fn: stub_session_set,
-        h_session_shared_get_fn: stub_session_shared_get,
-        h_session_shared_set_fn: stub_session_shared_set,
+        h_storage_get_fn: stub_storage_get,
+        h_storage_set_fn: stub_storage_set,
+        h_storage_delete_fn: stub_storage_delete,
     }
 }
 
@@ -164,23 +155,16 @@ fn empty_config_constructs() {
 
 #[test]
 fn valid_config_kv_constructs() {
-    let kvs = vec![
-        KSBHKVString {
-            key: KSBHString::from_str("issuer_url"),
-            value: KSBHString::from_str("https://example.com"),
-        },
-        KSBHKVString {
-            key: KSBHString::from_str("client_id"),
-            value: KSBHString::from_str("my-client"),
-        },
+    let pairs = [
+        ("issuer_url", "https://example.com"),
+        ("client_id", "my-client"),
     ];
+    let blob = ksbh_modules_abi::convert::encode_config_blob(&pairs);
 
     let req_info = make_req_info();
     let mut abi = build_minimal_abi_ctx(&req_info);
-    abi.config = KSBHSliceKVStrings {
-        ptr: kvs.as_ptr(),
-        len: kvs.len(),
-    };
+    abi.config_ptr = blob.as_ptr();
+    abi.config_len = blob.len();
 
     let result = ksbh_modules_sdk::ModuleContext::try_from(&abi);
     assert!(
@@ -264,6 +248,78 @@ fn module_result_variants() {
 
     let err_none = ModuleResult::Error(None);
     assert!(matches!(err_none, ModuleResult::Error(None)));
+
+    let pass_mod = ModuleResult::PassModified(RequestModifications {
+        headers: vec![("x-custom".to_string(), Some("value".to_string()))],
+        body: None,
+    });
+    assert!(matches!(pass_mod, ModuleResult::PassModified(_)));
+}
+
+#[test]
+fn pass_modified_with_set_and_remove_headers() {
+    let mods = RequestModifications {
+        headers: vec![
+            ("x-set".to_string(), Some("val".to_string())),
+            ("x-remove".to_string(), None),
+        ],
+        body: None,
+    };
+    let resp = ksbh_modules_sdk::owned_module_response::SdkOwnedModuleResponse::new_pass_modified(
+        "test", mods,
+    );
+    let abi_ptr = resp.to_abi();
+    unsafe {
+        {
+            let abi = &*abi_ptr;
+            assert!(matches!(abi.decision, KSBHModuleDecision::PassModified));
+            assert_eq!(abi.modified_headers.len, 1);
+            assert_eq!(abi.removed_headers.len, 1);
+            assert_eq!(abi.modified_body.len, 0);
+        }
+        ksbh_modules_sdk::owned_module_response::free_module_response_owned(abi_ptr);
+    }
+}
+
+#[test]
+fn pass_modified_with_body() {
+    let mods = RequestModifications {
+        headers: vec![],
+        body: Some(b"new body".to_vec()),
+    };
+    let resp = ksbh_modules_sdk::owned_module_response::SdkOwnedModuleResponse::new_pass_modified(
+        "test", mods,
+    );
+    let abi_ptr = resp.to_abi();
+    unsafe {
+        {
+            let abi = &*abi_ptr;
+            assert_eq!(abi.modified_body.len, 8);
+        }
+        ksbh_modules_sdk::owned_module_response::free_module_response_owned(abi_ptr);
+    }
+}
+
+#[test]
+fn pass_modified_empty() {
+    let mods = RequestModifications {
+        headers: vec![],
+        body: None,
+    };
+    let resp = ksbh_modules_sdk::owned_module_response::SdkOwnedModuleResponse::new_pass_modified(
+        "test", mods,
+    );
+    let abi_ptr = resp.to_abi();
+    unsafe {
+        {
+            let abi = &*abi_ptr;
+            assert!(matches!(abi.decision, KSBHModuleDecision::PassModified));
+            assert_eq!(abi.modified_headers.len, 0);
+            assert_eq!(abi.removed_headers.len, 0);
+            assert_eq!(abi.modified_body.len, 0);
+        }
+        ksbh_modules_sdk::owned_module_response::free_module_response_owned(abi_ptr);
+    }
 }
 
 #[test]

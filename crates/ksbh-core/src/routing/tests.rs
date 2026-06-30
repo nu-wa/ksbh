@@ -6,8 +6,8 @@
 
 use std::sync::Arc;
 
-use crate::routing::test_utils::{HostPathsBuilder, RouterHarness, test_module_spec};
 use crate::routing::RoutingDestination;
+use crate::routing::test_utils::{HostPathsBuilder, RouterHarness, test_module_spec};
 
 #[test]
 fn exact_path_match_returns_some_request_match() {
@@ -93,7 +93,11 @@ fn global_module_chain_is_included_in_request_match() {
         .find_route("example.local", "/foo")
         .expect("expected Some(RequestMatch)");
 
-    let names: Vec<String> = m.modules.iter().map(|module| module.name.to_string()).collect();
+    let names: Vec<String> = m
+        .modules
+        .iter()
+        .map(|module| module.name.to_string())
+        .collect();
     assert_eq!(names, vec!["global-1".to_string()]);
 }
 
@@ -104,7 +108,10 @@ fn ingress_specific_module_chain_overrides_global() {
     harness
         .add_global_module("global-low", test_module_spec("global-low", 10, true))
         .add_global_module("global-high", test_module_spec("global-high", 100, true))
-        .add_module("ingress-high", test_module_spec("ingress-high", 1000, false))
+        .add_module(
+            "ingress-high",
+            test_module_spec("ingress-high", 1000, false),
+        )
         .add_module("ingress-low", test_module_spec("ingress-low", 1, false));
 
     harness.add_host_with_modules(
@@ -119,7 +126,11 @@ fn ingress_specific_module_chain_overrides_global() {
         .find_route("example.local", "/foo")
         .expect("expected Some(RequestMatch)");
 
-    let names: Vec<String> = m.modules.iter().map(|module| module.name.to_string()).collect();
+    let names: Vec<String> = m
+        .modules
+        .iter()
+        .map(|module| module.name.to_string())
+        .collect();
 
     // Global modules come first (sorted by weight desc, then name asc),
     // followed by ingress-specific modules (same sort).

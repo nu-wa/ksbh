@@ -1,37 +1,37 @@
+use ksbh_types::KsbhHashMap;
+
 use super::RoutingDestination;
 
 /// Registry of all configured hosts and their configurations.
 #[derive(Debug, Default, Clone)]
 pub struct HostRegistry {
     /// Map of host name to host configuration
-    pub hosts: ::std::sync::Arc<
-        hashbrown::HashMap<ksbh_types::KsbhStr, ::std::sync::Arc<HostConfiguration>>,
-    >,
+    pub hosts: crate::KsbhArc<KsbhHashMap<ksbh_types::KsbhStr, crate::KsbhArc<HostConfiguration>>>,
 }
 
 #[derive(Debug, Default, Clone)]
 pub struct GlobalConfig {
-    pub modules: Vec<ksbh_types::KsbhStr>,
+    pub modules: crate::KsbhVec<ksbh_types::KsbhStr>,
 }
 
 /// Configuration for a specific host including its modules and paths.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct HostConfiguration {
     /// List of module names enabled for this host
-    pub modules: Vec<ksbh_types::KsbhStr>,
+    pub modules: crate::KsbhVec<ksbh_types::KsbhStr>,
     /// Path routing configuration for this host
-    pub(crate) paths: ::std::sync::Arc<HostPaths>,
+    pub(crate) paths: crate::KsbhArc<HostPaths>,
 }
 
 /// Path routing configuration for a host with support for exact, prefix, and implementation-specific matching.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct HostPaths {
     /// Exact path matches
-    pub exact: hashbrown::HashMap<ksbh_types::KsbhStr, RoutingDestination>,
+    pub exact: KsbhHashMap<ksbh_types::KsbhStr, RoutingDestination>,
     /// Prefix-based path matches
-    pub prefix: Vec<(ksbh_types::KsbhStr, RoutingDestination)>,
+    pub prefix: crate::KsbhVec<(ksbh_types::KsbhStr, RoutingDestination)>,
     /// Implementation-specific path matches
-    pub implementation_specific: Vec<(ksbh_types::KsbhStr, RoutingDestination)>,
+    pub implementation_specific: crate::KsbhVec<(ksbh_types::KsbhStr, RoutingDestination)>,
 }
 
 impl HostRegistry {}
@@ -57,13 +57,13 @@ impl HostPaths {
         }
 
         for (path, dest) in &self.prefix {
-            if path_prefix_match(path.as_str(), request_path) {
+            if path_prefix_match(path.as_ref(), request_path) {
                 return Some(dest);
             }
         }
 
         for (path, dest) in &self.implementation_specific {
-            if path_prefix_match(path.as_str(), request_path) {
+            if path_prefix_match(path.as_ref(), request_path) {
                 return Some(dest);
             }
         }

@@ -1,15 +1,35 @@
+use ksbh_types::KsbhPathBuf;
+
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct ConfigDefaults {
-    #[serde(default = "default_tcp_fastopen_queue_size")]
+    #[serde(default = "ConfigDefaults::tcp_fastopen_queue_size")]
     pub tcp_fastopen_queue_size: usize,
-    #[serde(default = "default_cookie_name")]
+    #[serde(default = "ConfigDefaults::cookie_name")]
     pub cookie_name: String,
-    #[serde(default = "default_cookie_secure")]
+    #[serde(default = "ConfigDefaults::cookie_secure")]
     pub cookie_secure: bool,
-    #[serde(default = "default_proxy_header_name")]
+    #[serde(default = "ConfigDefaults::proxy_header_name")]
     pub proxy_header_name: String,
-    #[serde(default = "default_proxy_header_value")]
+    #[serde(default = "ConfigDefaults::proxy_header_value")]
     pub proxy_header_value: String,
+}
+
+impl ConfigDefaults {
+    pub fn tcp_fastopen_queue_size() -> usize {
+        12
+    }
+    pub fn cookie_name() -> String {
+        "ksbh".to_string()
+    }
+    pub fn cookie_secure() -> bool {
+        true
+    }
+    pub fn proxy_header_name() -> String {
+        "Server".to_string()
+    }
+    pub fn proxy_header_value() -> String {
+        "ksbh".to_string()
+    }
 }
 
 impl Default for ConfigDefaults {
@@ -26,10 +46,19 @@ impl Default for ConfigDefaults {
 
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct ConfigPorts {
-    #[serde(default = "default_ports_app")]
+    #[serde(default = "ConfigPorts::app")]
     pub app: ksbh_types::Ports,
-    #[serde(default = "default_ports_external")]
+    #[serde(default = "ConfigPorts::external")]
     pub external: ksbh_types::Ports,
+}
+
+impl ConfigPorts {
+    pub fn app() -> ksbh_types::Ports {
+        ConfigPorts::default().app
+    }
+    pub fn external() -> ksbh_types::Ports {
+        ConfigPorts::default().external
+    }
 }
 
 impl Default for ConfigPorts {
@@ -49,15 +78,15 @@ impl Default for ConfigPorts {
 
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct ConfigListenAddresses {
-    #[serde(default = "default_listen_http")]
+    #[serde(default = "ConfigListenAddresses::http")]
     pub http: ::std::net::SocketAddr,
-    #[serde(default = "default_listen_https")]
+    #[serde(default = "ConfigListenAddresses::https")]
     pub https: ::std::net::SocketAddr,
-    #[serde(default = "default_listen_internal")]
+    #[serde(default = "ConfigListenAddresses::internal")]
     pub internal: ::std::net::SocketAddr,
-    #[serde(default = "default_listen_profiling")]
+    #[serde(default = "ConfigListenAddresses::profiling")]
     pub profiling: ::std::net::SocketAddr,
-    #[serde(default = "default_listen_prometheus")]
+    #[serde(default = "ConfigListenAddresses::prometheus")]
     pub prometheus: ::std::net::SocketAddr,
 }
 
@@ -89,6 +118,21 @@ impl Default for ConfigListenAddresses {
 }
 
 impl ConfigListenAddresses {
+    pub fn http() -> ::std::net::SocketAddr {
+        ConfigListenAddresses::default().http
+    }
+    pub fn https() -> ::std::net::SocketAddr {
+        ConfigListenAddresses::default().https
+    }
+    pub fn internal() -> ::std::net::SocketAddr {
+        ConfigListenAddresses::default().internal
+    }
+    pub fn profiling() -> ::std::net::SocketAddr {
+        ConfigListenAddresses::default().profiling
+    }
+    pub fn prometheus() -> ::std::net::SocketAddr {
+        ConfigListenAddresses::default().prometheus
+    }
     pub fn internal_connect_addr(&self) -> ::std::net::SocketAddr {
         match self.internal {
             ::std::net::SocketAddr::V4(addr) => ::std::net::SocketAddr::new(
@@ -105,12 +149,24 @@ impl ConfigListenAddresses {
 
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct ConfigFilePaths {
-    #[serde(default = "default_config_path_config")]
-    pub config: ::std::path::PathBuf,
-    #[serde(default = "default_config_path_modules")]
-    pub modules: ::std::path::PathBuf,
-    #[serde(default = "default_config_path_static_content")]
-    pub static_content: ::std::path::PathBuf,
+    #[serde(default = "ConfigFilePaths::config")]
+    pub config: KsbhPathBuf,
+    #[serde(default = "ConfigFilePaths::modules")]
+    pub modules: KsbhPathBuf,
+    #[serde(default = "ConfigFilePaths::static_content")]
+    pub static_content: KsbhPathBuf,
+}
+
+impl ConfigFilePaths {
+    pub fn config() -> KsbhPathBuf {
+        ConfigFilePaths::default().config
+    }
+    pub fn modules() -> KsbhPathBuf {
+        ConfigFilePaths::default().modules
+    }
+    pub fn static_content() -> KsbhPathBuf {
+        ConfigFilePaths::default().static_content
+    }
 }
 
 impl Default for ConfigFilePaths {
@@ -125,8 +181,14 @@ impl Default for ConfigFilePaths {
 
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct ConfigURLPaths {
-    #[serde(default = "default_url_path_modules")]
+    #[serde(default = "ConfigURLPaths::modules")]
     pub modules: String,
+}
+
+impl ConfigURLPaths {
+    pub fn modules() -> String {
+        ConfigURLPaths::default().modules
+    }
 }
 
 impl Default for ConfigURLPaths {
@@ -157,66 +219,32 @@ impl Default for ConfigPerformance {
     }
 }
 
-fn default_tcp_fastopen_queue_size() -> usize {
-    12
+/// Policy governing whether `ModuleConfiguration.spec.secret_ref` may point
+/// to a namespace other than the ksbh's own namespace.
+///
+/// `Allow` (default) preserves the pre-existing behavior: a ksbh in
+/// namespace `prod` can fetch a secret referenced by a `ModuleConfiguration`
+/// from any namespace the ksbh has `Secret/get` permission on. `Deny`
+/// rejects any `secret_ref` whose `namespace` differs from the ksbh's own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CrossNamespaceSecretsPolicy {
+    #[default]
+    Allow,
+    Deny,
 }
 
-fn default_cookie_name() -> String {
-    "ksbh".to_string()
-}
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+pub struct KubernetesConfig {
+    /// When `Some(ns)`, the Kubernetes config provider watches only resources
+    /// in namespace `ns`. When `None`, all namespaces are watched (the
+    /// pre-existing cluster-wide default).
+    #[serde(default)]
+    pub namespace: Option<String>,
 
-fn default_cookie_secure() -> bool {
-    true
-}
-
-fn default_proxy_header_name() -> String {
-    "Server".to_string()
-}
-
-fn default_proxy_header_value() -> String {
-    "ksbh".to_string()
-}
-
-fn default_ports_app() -> ksbh_types::Ports {
-    ConfigPorts::default().app
-}
-
-fn default_ports_external() -> ksbh_types::Ports {
-    ConfigPorts::default().external
-}
-
-fn default_listen_http() -> ::std::net::SocketAddr {
-    ConfigListenAddresses::default().http
-}
-
-fn default_listen_https() -> ::std::net::SocketAddr {
-    ConfigListenAddresses::default().https
-}
-
-fn default_listen_internal() -> ::std::net::SocketAddr {
-    ConfigListenAddresses::default().internal
-}
-
-fn default_listen_profiling() -> ::std::net::SocketAddr {
-    ConfigListenAddresses::default().profiling
-}
-
-fn default_listen_prometheus() -> ::std::net::SocketAddr {
-    ConfigListenAddresses::default().prometheus
-}
-
-fn default_config_path_config() -> ::std::path::PathBuf {
-    ConfigFilePaths::default().config
-}
-
-fn default_config_path_modules() -> ::std::path::PathBuf {
-    ConfigFilePaths::default().modules
-}
-
-fn default_config_path_static_content() -> ::std::path::PathBuf {
-    ConfigFilePaths::default().static_content
-}
-
-fn default_url_path_modules() -> String {
-    ConfigURLPaths::default().modules
+    /// When `Deny`, the modules controller rejects any
+    /// `ModuleConfiguration.spec.secret_ref` whose `namespace` is not the
+    /// ksbh's own namespace. Default `Allow` (backward-compatible).
+    #[serde(default)]
+    pub cross_namespace_secrets: CrossNamespaceSecretsPolicy,
 }

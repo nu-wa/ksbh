@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Build + clippy on ksbh-bench. Catches unused imports, dead code, and
+# broken trait bounds in the bench crate before they reach CI.
+set -euo pipefail
+
+cargo build --manifest-path crates/Cargo.toml -p ksbh-bench --bin ksbh-bench
+cargo clippy --manifest-path crates/Cargo.toml -p ksbh-bench --all-targets -- -D warnings
+echo "ksbh-bench build + clippy clean"

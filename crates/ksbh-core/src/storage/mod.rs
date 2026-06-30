@@ -1,6 +1,7 @@
 pub mod module_session_key;
 pub mod redis_hashmap;
-pub mod reputation;
+pub mod reputation_store;
+pub mod session_store;
 
 pub const CONNECTION_RETRIES: u8 = 5;
 
@@ -18,7 +19,7 @@ impl RedisProvider for redis::Client {
 
 #[derive(Clone)]
 pub struct Storage {
-    redis_provider: Option<::std::sync::Arc<dyn RedisProvider>>,
+    redis_provider: Option<crate::KsbhArc<dyn RedisProvider>>,
     redis_async: Option<redis::aio::ConnectionManager>,
 }
 
@@ -36,7 +37,7 @@ impl RedisProvider for MockProvider {
 
 #[cfg(feature = "test-util")]
 impl MockProvider {
-    pub fn new(commands: Vec<redis_test::MockCmd>) -> Self {
+    pub fn new(commands: crate::KsbhVec<redis_test::MockCmd>) -> Self {
         Self {
             mock: redis_test::MockRedisConnection::new(commands),
         }
@@ -100,16 +101,20 @@ impl Storage {
             .await
             .map_err(|e| format!("Failed to create async Redis connection manager: {}", e))?;
 
+        let arc: std::sync::Arc<redis::Client> =
+            crate::KsbhArc::new(redis_client.clone()).into_inner();
+        let dyn_arc: std::sync::Arc<dyn RedisProvider> = arc;
         Ok(Self {
-            redis_provider: Some(::std::sync::Arc::new(redis_client.clone())),
+            redis_provider: Some(crate::KsbhArc::from(dyn_arc)),
             redis_async: Some(connection_manager),
         })
     }
 
     #[cfg(feature = "test-util")]
-    pub async fn new_mock(redis_provider: ::std::sync::Arc<MockProvider>) -> Self {
+    pub async fn new_mock(redis_provider: crate::KsbhArc<MockProvider>) -> Self {
+        let inner: std::sync::Arc<dyn RedisProvider> = redis_provider.into_inner();
         Self {
-            redis_provider: Some(redis_provider),
+            redis_provider: Some(crate::KsbhArc::from(inner)),
             redis_async: None,
         }
     }

@@ -15,9 +15,9 @@ pub use path_type::PathType;
 pub use request_match::RequestMatch;
 pub use router::{
     IngressModuleConfig, Router, RuntimeIngressSnapshot, RuntimeModuleSnapshot,
-    RuntimeStateSnapshot, router_reader::RouterReader, router_writer::RouterWriter,
+    RuntimeStateSnapshot,
 };
-pub use service_backend::{Upstream, RoutingDestination};
+pub use service_backend::{RoutingDestination, Upstream};
 
 #[cfg(test)]
 pub mod test_utils;

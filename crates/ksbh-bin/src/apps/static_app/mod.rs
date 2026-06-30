@@ -1,5 +1,8 @@
 mod file_cache;
 
+use ksbh_core::KsbhArc;
+use ksbh_core::KsbhVec;
+
 #[derive(PartialEq, Eq)]
 enum Compression {
     Gzip,
@@ -10,7 +13,7 @@ enum Compression {
 }
 
 pub struct StaticApp {
-    pub(crate) config: ::std::sync::Arc<ksbh_core::Config>,
+    pub(crate) config: KsbhArc<ksbh_core::Config>,
     file_cache: file_cache::FileCache,
 }
 
@@ -56,7 +59,7 @@ impl<'a> tokio::io::AsyncWrite for SessionWriter<'a> {
 }
 
 impl StaticApp {
-    pub fn new(config: ::std::sync::Arc<ksbh_core::Config>) -> Self {
+    pub fn new(config: KsbhArc<ksbh_core::Config>) -> Self {
         Self {
             config,
             file_cache: file_cache::FileCache::new(),
@@ -135,7 +138,7 @@ impl StaticApp {
             && let Ok(s) = range_header.to_str()
             && s.starts_with("bytes=")
         {
-            let parts: ::std::vec::Vec<_> = s["bytes=".len()..].split('-').collect();
+            let parts: KsbhVec<_> = s["bytes=".len()..].split('-').collect();
             if parts.len() == 2
                 && let (Ok(s), Ok(e)) = (parts[0].parse::<usize>(), parts[1].parse::<usize>())
                 && s < file_meta.length
@@ -276,7 +279,10 @@ impl StaticApp {
     }
 }
 
-fn get_clean_file_path(root: &::std::path::Path, req_path: &str) -> Option<::std::path::PathBuf> {
+fn get_clean_file_path(
+    root: &::std::path::Path,
+    req_path: &str,
+) -> Option<ksbh_types::KsbhPathBuf> {
     if req_path.contains("..") {
         return None;
     };
@@ -284,7 +290,7 @@ fn get_clean_file_path(root: &::std::path::Path, req_path: &str) -> Option<::std
     let p = root.join(req_path.trim_start_matches("/"));
 
     if p.is_file() {
-        return Some(p);
+        return Some(ksbh_types::KsbhPathBuf::from(p));
     }
 
     None
@@ -294,7 +300,7 @@ fn resolve_static_file_path(
     root: &::std::path::Path,
     host: &str,
     request_path: Option<&str>,
-) -> Option<::std::path::PathBuf> {
+) -> Option<ksbh_types::KsbhPathBuf> {
     let host = host.trim_end_matches('/');
     if host.is_empty() {
         return None;
@@ -351,7 +357,10 @@ mod tests {
 
         let resolved = super::resolve_static_file_path(&root, "ksbh.rs", Some("/"))
             .expect("resolve root index");
-        assert_eq!(resolved, host_dir.join("index.html"));
+        assert_eq!(
+            resolved,
+            ksbh_types::KsbhPathBuf::from(host_dir.join("index.html"))
+        );
 
         ::std::fs::remove_dir_all(&root).expect("cleanup");
     }
@@ -365,7 +374,7 @@ mod tests {
 
         let resolved = super::resolve_static_file_path(&root, "ksbh.rs", Some("/xd"))
             .expect("resolve direct file");
-        assert_eq!(resolved, host_dir.join("xd"));
+        assert_eq!(resolved, ksbh_types::KsbhPathBuf::from(host_dir.join("xd")));
 
         ::std::fs::remove_dir_all(&root).expect("cleanup");
     }
@@ -381,11 +390,17 @@ mod tests {
         let resolved_without_slash =
             super::resolve_static_file_path(&root, "ksbh.rs", Some("/docs"))
                 .expect("resolve docs index without trailing slash");
-        assert_eq!(resolved_without_slash, docs_dir.join("index.html"));
+        assert_eq!(
+            resolved_without_slash,
+            ksbh_types::KsbhPathBuf::from(docs_dir.join("index.html"))
+        );
 
         let resolved_with_slash = super::resolve_static_file_path(&root, "ksbh.rs", Some("/docs/"))
             .expect("resolve docs index with trailing slash");
-        assert_eq!(resolved_with_slash, docs_dir.join("index.html"));
+        assert_eq!(
+            resolved_with_slash,
+            ksbh_types::KsbhPathBuf::from(docs_dir.join("index.html"))
+        );
 
         ::std::fs::remove_dir_all(&root).expect("cleanup");
     }

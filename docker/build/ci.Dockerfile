@@ -66,6 +66,11 @@ RUN --mount=type=cache,target=/root/.cargo/registry,sharing=locked \
   --mount=type=cache,target=/root/.cargo/git,sharing=locked \
   cargo install wasm-pack --locked
 
+ARG NEXTEST_VERSION=0.9.137
+RUN --mount=type=cache,target=/root/.cargo/registry,sharing=locked \
+    --mount=type=cache,target=/root/.cargo/git,sharing=locked \
+    cargo install cargo-nextest --version ${NEXTEST_VERSION} --locked
+
 RUN targetarch="${TARGETARCH:-$(dpkg --print-architecture)}" \
   && curl -fsSL "https://kind.sigs.k8s.io/dl/v0.31.0/kind-linux-${targetarch}" -o /usr/local/bin/kind \
   && chmod +x /usr/local/bin/kind
@@ -116,6 +121,10 @@ RUN command -v mise \
   && command -v cargo \
   && command -v sccache \
   && command -v wasm-pack \
+  && command -v cargo-nextest \
+  && cargo-nextest --version \
+  && command -v cargo-chef \
+  && cargo-chef --version \
   && command -v ddc \
   && command -v kind \
   && command -v helm \

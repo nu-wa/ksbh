@@ -3,11 +3,16 @@ pub mod error;
 mod method_serde {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-    pub fn serialize<S: Serializer>(value: &http::Method, serializer: S) -> Result<S::Ok, S::Error> {
+    pub fn serialize<S: Serializer>(
+        value: &http::Method,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
         value.as_str().serialize(serializer)
     }
 
-    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<http::Method, D::Error> {
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<http::Method, D::Error> {
         let s = String::deserialize(deserializer)?;
         http::Method::from_bytes(s.as_bytes()).map_err(serde::de::Error::custom)
     }
@@ -33,7 +38,7 @@ mod scheme_serde {
     }
 }
 
-fn header_has_token(
+pub fn header_has_token(
     headers: &http::HeaderMap,
     name: impl http::header::AsHeaderName,
     token: &str,
@@ -69,7 +74,12 @@ fn forwarded_port(headers: &http::HeaderMap) -> Result<Option<u16>, http::header
     )
 }
 
-fn is_websocket_upgrade(headers: &http::HeaderMap) -> bool {
+/// Returns true if the request is an HTTP/1.1 WebSocket upgrade.
+///
+/// Accepts both RFC-6455-compliant requests (`Connection: Upgrade` alongside
+/// `Upgrade: websocket`) and a common legacy variant that omits
+/// `Connection: Upgrade` but includes `Sec-WebSocket-Key`.
+pub fn is_websocket_upgrade(headers: &http::HeaderMap) -> bool {
     if !header_has_token(headers, http::header::UPGRADE, "websocket") {
         return false;
     }
@@ -244,13 +254,13 @@ impl HttpRequest {
         let full_uri = format!("{base_url}{query}");
 
         Ok(Self {
-            uri: crate::KsbhStr::new(full_uri),
+            uri: crate::KsbhStr::from(full_uri),
             query,
-            host: crate::KsbhStr::new(host),
+            host: crate::KsbhStr::from(host),
             scheme: final_scheme,
             port: effective_port,
             req_uuid,
-            base_url: crate::KsbhStr::new(base_url),
+            base_url: crate::KsbhStr::from(base_url),
             method: req_header.method.to_owned(),
         })
     }
@@ -418,5 +428,51 @@ mod tests {
 
         assert_eq!(owned.base_url.as_str(), "https://example.test");
         assert_eq!(owned.scheme.as_str(), "https");
+    }
+}
+
+#[cfg(test)]
+mod header_helper_tests {
+    use super::header_has_token;
+
+    #[test]
+    fn returns_true_for_exact_match() {
+        let mut h = http::HeaderMap::new();
+        h.insert("x-upgrade", "websocket".parse().unwrap());
+        assert!(header_has_token(&h, "x-upgrade", "websocket"));
+    }
+
+    #[test]
+    fn returns_true_case_insensitive() {
+        let mut h = http::HeaderMap::new();
+        h.insert("x-upgrade", "WebSocket".parse().unwrap());
+        assert!(header_has_token(&h, "x-upgrade", "websocket"));
+    }
+
+    #[test]
+    fn splits_on_commas() {
+        let mut h = http::HeaderMap::new();
+        h.insert("connection", "keep-alive, upgrade".parse().unwrap());
+        assert!(header_has_token(&h, "connection", "upgrade"));
+    }
+
+    #[test]
+    fn trims_whitespace_around_tokens() {
+        let mut h = http::HeaderMap::new();
+        h.insert("connection", "  upgrade  , keep-alive".parse().unwrap());
+        assert!(header_has_token(&h, "connection", "upgrade"));
+    }
+
+    #[test]
+    fn returns_false_for_missing_header() {
+        let h = http::HeaderMap::new();
+        assert!(!header_has_token(&h, "x-upgrade", "websocket"));
+    }
+
+    #[test]
+    fn returns_false_for_non_matching_token() {
+        let mut h = http::HeaderMap::new();
+        h.insert("x-upgrade", "h2c".parse().unwrap());
+        assert!(!header_has_token(&h, "x-upgrade", "websocket"));
     }
 }

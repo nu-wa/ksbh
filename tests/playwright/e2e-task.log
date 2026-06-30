@@ -1,0 +1,455 @@
+[e2e] $ ~/dev/rust/ksbh/mise-tasks/e2e
+No kind clusters found.
+Creating cluster "ksbh-local-cluster" ...
+ • Ensuring node image (kindest/node:v1.36.1) 🖼  ...
+ ✓ Ensuring node image (kindest/node:v1.36.1) 🖼
+ • Preparing nodes 📦   ...
+ ✓ Preparing nodes 📦 
+ • Writing configuration 📜  ...
+ ✓ Writing configuration 📜
+ • Starting control-plane 🕹️  ...
+ ✓ Starting control-plane 🕹️
+ • Installing CNI 🔌  ...
+ ✓ Installing CNI 🔌
+ • Installing StorageClass 💾  ...
+ ✓ Installing StorageClass 💾
+Set kubectl context to "kind-ksbh-local-cluster"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-ksbh-local-cluster
+
+Not sure what to do next? 😅  Check out https://kind.sigs.k8s.io/docs/user/quick-start/
+#0 building with "colima" instance using docker driver
+
+#1 [internal] load build definition from release.Dockerfile
+#1 transferring dockerfile: 5.91kB done
+#1 DONE 0.0s
+
+#2 [internal] load metadata for docker.io/library/rust:1.92.0-slim-bookworm
+#2 ...
+
+#3 [internal] load metadata for docker.io/library/ubuntu:24.04
+#3 DONE 0.4s
+
+#2 [internal] load metadata for docker.io/library/rust:1.92.0-slim-bookworm
+#2 DONE 0.4s
+
+#4 [stage-3 1/9] FROM docker.io/library/ubuntu:24.04@sha256:786a8b558f7be160c6c8c4a54f9a57274f3b4fb1491cf65146521ae77ff1dc54
+#4 resolve docker.io/library/ubuntu:24.04@sha256:786a8b558f7be160c6c8c4a54f9a57274f3b4fb1491cf65146521ae77ff1dc54 0.0s done
+#4 DONE 0.0s
+
+#5 [chef 1/3] FROM docker.io/library/rust:1.92.0-slim-bookworm@sha256:f1f73538ebe623fd3673a35aff3df358ae1084c64c55646516e5b17b321b6c9b
+#5 resolve docker.io/library/rust:1.92.0-slim-bookworm@sha256:f1f73538ebe623fd3673a35aff3df358ae1084c64c55646516e5b17b321b6c9b 0.0s done
+#5 DONE 0.0s
+
+#6 [internal] load build context
+#6 transferring context: 18.57kB 0.0s done
+#6 DONE 0.0s
+
+#7 [planner 2/3] COPY ./crates /build/crates
+#7 CACHED
+
+#8 [builder 3/8] RUN set -eux;     case "$(dpkg --print-architecture)" in       amd64) SCCACHE_ARCH=x86_64-unknown-linux-musl; SCCACHE_SHA256="782d2b5dd7ae0a55ebe368ab258114d0928d019ac2d949ab85d5d02f3926709e" ;;       arm64) SCCACHE_ARCH=aarch64-unknown-linux-musl; SCCACHE_SHA256="3a6a3712b49da3d263bf2d30d702de4302793016019e800bfb81c0c69401d8f8" ;;       *) echo "unsupported arch: $(dpkg --print-architecture)" >&2; exit 1 ;;     esac;     curl -fsSL "https://github.com/mozilla/sccache/releases/download/v0.15.0/sccache-v0.15.0-${SCCACHE_ARCH}.tar.gz"       -o /tmp/sccache.tar.gz;     echo "${SCCACHE_SHA256}  /tmp/sccache.tar.gz" | sha256sum -c -;     tar -xzf /tmp/sccache.tar.gz -C /tmp;     install -m 0755 "/tmp/sccache-v0.15.0-${SCCACHE_ARCH}/sccache" /usr/local/bin/sccache;     rm -rf /tmp/sccache.tar.gz "/tmp/sccache-v0.15.0-${SCCACHE_ARCH}";     sccache --version
+#8 CACHED
+
+#9 [stage-3 4/9] RUN mkdir -p /app/modules /usr/lib/ksbh/modules /app/config
+#9 CACHED
+
+#10 [stage-3 8/9] COPY ./docker/build/release-entrypoint.sh /app/release-entrypoint.sh
+#10 CACHED
+
+#11 [planner 3/3] RUN cargo chef prepare --recipe-path /build/crates/recipe.json
+#11 CACHED
+
+#12 [builder 7/8] RUN --mount=type=cache,target=/usr/local/cargo/registry     --mount=type=cache,target=/usr/local/cargo/git     --mount=type=cache,target=/build/target,id=ksbh-target,sharing=locked     --mount=type=cache,target=/root/.cache/sccache,id=ksbh-sccache,sharing=locked     --mount=type=secret,id=sccache_env,required=false     bash -c 'set -eu;       export CARGO_TARGET_DIR=/build/target;       if [ -f /run/secrets/sccache_env ]; then set -a; . /run/secrets/sccache_env; set +a;         export RUSTC_WRAPPER="$(command -v sccache)";       elif [ -d /root/.cache/sccache ] && command -v sccache >/dev/null 2>&1; then         export RUSTC_WRAPPER="$(command -v sccache)"; export SCCACHE_DIR=/root/.cache/sccache;       fi;       cargo chef cook --release --manifest-path /build/crates/Cargo.toml       --recipe-path /build/crates/recipe.json       -p ksbh -p http_to_https -p proof-of-work -p rate-limit -p robots-txt -p oidc'
+#12 CACHED
+
+#13 [builder 1/8] WORKDIR /build
+#13 CACHED
+
+#14 [planner 1/3] WORKDIR /build/crates
+#14 CACHED
+
+#15 [builder 8/8] RUN --mount=type=cache,target=/usr/local/cargo/registry     --mount=type=cache,target=/usr/local/cargo/git     --mount=type=cache,target=/build/target,id=ksbh-target,sharing=locked     --mount=type=cache,target=/root/.cache/sccache,id=ksbh-sccache,sharing=locked     --mount=type=secret,id=sccache_env,required=false       bash -c 'set -eu;         export CARGO_TARGET_DIR=/build/target;         if [ -f /run/secrets/sccache_env ]; then set -a; . /run/secrets/sccache_env; set +a;           export RUSTC_WRAPPER="$(command -v sccache)";         elif [ -d /root/.cache/sccache ] && command -v sccache >/dev/null 2>&1; then           export RUSTC_WRAPPER="$(command -v sccache)"; export SCCACHE_DIR=/root/.cache/sccache;         fi;         cargo build --release --manifest-path /build/crates/Cargo.toml -p ksbh -p http_to_https -p proof-of-work -p rate-limit -p robots-txt -p oidc;         mkdir -p /build/artifacts/modules;         cp /build/target/release/ksbh /build/artifacts/ksbh;         cp /build/target/release/*.so /build/artifacts/modules/'
+#15 CACHED
+
+#16 [builder 2/8] RUN apt-get update -y && apt-get install -y --no-install-recommends     pkg-config     libssl-dev     build-essential     cmake     curl   && rm -rf /var/lib/apt/lists/*
+#16 CACHED
+
+#17 [builder 6/8] COPY ./crates /build/crates
+#17 CACHED
+
+#18 [builder 5/8] COPY --from=planner /build/crates/recipe.json /build/crates/recipe.json
+#18 CACHED
+
+#19 [stage-3 5/9] COPY --from=builder /build/artifacts/ksbh /app/ksbh
+#19 CACHED
+
+#20 [stage-3 6/9] COPY --from=builder /build/artifacts/modules/*.so /usr/lib/ksbh/modules/
+#20 CACHED
+
+#21 [stage-3 3/9] RUN apt-get update -y && apt-get install -y --no-install-recommends ca-certificates libssl3t64 openssl && rm -rf /var/lib/apt/lists/*
+#21 CACHED
+
+#22 [chef 3/3] RUN cargo install cargo-chef --version 0.1.77 --locked
+#22 CACHED
+
+#23 [chef 2/3] WORKDIR /build
+#23 CACHED
+
+#24 [builder 4/8] RUN set -eux;     case "$(dpkg --print-architecture)" in       amd64) rustup default 1.92.0-x86_64-unknown-linux-gnu ;;       arm64) rustup default 1.92.0-aarch64-unknown-linux-gnu ;;       *) echo "unsupported arch: $(dpkg --print-architecture)" >&2; exit 1 ;;     esac;     rustc --version
+#24 CACHED
+
+#25 [stage-3 7/9] RUN echo "ksbh release image: /usr/lib/ksbh/modules/ contents:" && ls -la /usr/lib/ksbh/modules/ || (echo "ksbh release image: ERROR: /usr/lib/ksbh/modules/ is empty or missing" && exit 1)
+#25 CACHED
+
+#26 [stage-3 2/9] WORKDIR /app
+#26 CACHED
+
+#27 [stage-3 9/9] RUN chmod +x /app/ksbh /app/release-entrypoint.sh
+#27 CACHED
+
+#28 exporting to image
+#28 exporting layers done
+#28 exporting manifest sha256:eb5fc3aa9d374ff74c96e27d7fab36de66a4bbdf03b4470699416132fa4fccdd done
+#28 exporting config sha256:a05683af669433a629806eded1af78ae7267a98389aebe60c5b69bdec12994d6
+#28 exporting config sha256:a05683af669433a629806eded1af78ae7267a98389aebe60c5b69bdec12994d6 done
+#28 exporting attestation manifest sha256:33350e64ec55a2f2fdb53098c76260436a0576be3da589f00aec261c2b5dbf41 0.0s done
+#28 exporting manifest list sha256:8bf936944ddce209884ef2c741c20f93a436dfe4b039faea7caa765c7bf9fbb0 done
+#28 naming to docker.io/library/ksbh:release done
+#28 unpacking to docker.io/library/ksbh:release done
+#28 DONE 0.1s
+Image: "ksbh:release" with ID "sha256:8bf936944ddce209884ef2c741c20f93a436dfe4b039faea7caa765c7bf9fbb0" not yet present on node "ksbh-local-cluster-control-plane", loading...
+Image: "ksbh-e2e-websocket-probe:local" with ID "sha256:3f4009399c3998a808785d092b0ad6e36ee0bed6737aaa5f8873a4752ed7eba5" not yet present on node "ksbh-local-cluster-control-plane", loading...
+Image: "ksbh-e2e-websocket-probe:local" with ID "sha256:3f4009399c3998a808785d092b0ad6e36ee0bed6737aaa5f8873a4752ed7eba5" not yet present on node "ksbh-local-cluster-control-plane", loading...
+persistentvolume/ksbh-data created
+Release "ksbh" does not exist. Installing it now.
+NAME: ksbh
+LAST DEPLOYED: Tue Jun 16 12:02:07 2026
+NAMESPACE: ksbh
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+NOTES:
+KSBH was installed into namespace `ksbh`.
+
+Kubernetes Service exposure:
+- Public HTTP is exposed through NodePort on the `ksbh` Service.
+
+- These Service ports do not define the proxy listeners by themselves. In file-provider mode the chart also renders app listener config. In Kubernetes-provider mode the running process still uses its typed runtime config defaults unless configured otherwise.
+
+Operational endpoints:
+- Health: internal listener on `:8082/healthz` and not exposed by the Kubernetes Service
+- Metrics: `http://<pod-or-service>:8084/metrics`
+- Profiling: `http://<pod-or-service>:8083/` when the binary is built with the `profiling` feature
+
+Provider mode:
+- Kubernetes provider is active because `KSBH__CONFIG_PATHS__CONFIG` is not set.
+- ksbh watches cluster-wide resources to build runtime config:
+  - `Ingress` objects with `spec.ingressClassName: ksbh`
+  - cluster-scoped `ModuleConfiguration` resources
+- This chart installs the `ModuleConfiguration` CRD by default. Use `--skip-crds` if your platform manages CRDs separately.
+- ksbh requires cluster-wide RBAC for `Ingress`, `ModuleConfiguration`, `Secret`, and `Service`.
+- The chart does not create any `Ingress` objects for you. You must create them separately for Kubernetes-provider routing to work.
+- TLS secrets and backend Services referenced by an `Ingress` must exist in the same namespace as that `Ingress`.
+- `ModuleConfiguration.spec.secretRef.namespace` defaults to `default` if omitted. Set it explicitly when module secrets live elsewhere.
+Release "ksbh-trusted-proxies" does not exist. Installing it now.
+NAME: ksbh-trusted-proxies
+LAST DEPLOYED: Tue Jun 16 12:02:08 2026
+NAMESPACE: ksbh
+STATUS: deployed
+REVISION: 1
+DESCRIPTION: Install complete
+TEST SUITE: None
+NOTES:
+KSBH was installed into namespace `ksbh`.
+
+Kubernetes Service exposure:
+- Public HTTP is exposed through NodePort on the `ksbh-trusted-proxies` Service.
+
+- These Service ports do not define the proxy listeners by themselves. In file-provider mode the chart also renders app listener config. In Kubernetes-provider mode the running process still uses its typed runtime config defaults unless configured otherwise.
+
+Operational endpoints:
+- Health: internal listener on `:8082/healthz` and not exposed by the Kubernetes Service
+- Metrics: `http://<pod-or-service>:8084/metrics`
+- Profiling: `http://<pod-or-service>:8083/` when the binary is built with the `profiling` feature
+
+Provider mode:
+- Kubernetes provider is active because `KSBH__CONFIG_PATHS__CONFIG` is not set.
+- ksbh watches cluster-wide resources to build runtime config:
+  - `Ingress` objects with `spec.ingressClassName: ksbh`
+  - cluster-scoped `ModuleConfiguration` resources
+- This chart installs the `ModuleConfiguration` CRD by default. Use `--skip-crds` if your platform manages CRDs separately.
+- ksbh requires cluster-wide RBAC for `Ingress`, `ModuleConfiguration`, `Secret`, and `Service`.
+- The chart does not create any `Ingress` objects for you. You must create them separately for Kubernetes-provider routing to work.
+- TLS secrets and backend Services referenced by an `Ingress` must exist in the same namespace as that `Ingress`.
+- `ModuleConfiguration.spec.secretRef.namespace` defaults to `default` if omitted. Set it explicitly when module secrets live elsewhere.
+Waiting for deployment "ksbh" rollout to finish: 0 of 1 updated replicas are available...
+deployment "ksbh" successfully rolled out
+deployment "ksbh-trusted-proxies" successfully rolled out
+pod/ksbh-6b45c759bd-8jp6p condition met
+pod/ksbh-trusted-proxies-764f8c767f-cqp79 condition met
+deployment.apps/e2e-httpbin created
+deployment.apps/e2e-websocket-probe created
+service/e2e-httpbin created
+service/e2e-websocket-probe created
+ingress.networking.k8s.io/e2e-static-example-local created
+job.batch/e2e-static-writer created
+Waiting for deployment "e2e-httpbin" rollout to finish: 0 of 1 updated replicas are available...
+deployment "e2e-httpbin" successfully rolled out
+deployment "e2e-websocket-probe" successfully rolled out
+job.batch/e2e-static-writer condition met
+running Rust kubernetes e2e tests
+[build-rust] sources up-to-date, skipping
+[compile-test-binaries] sources up-to-date, skipping
+Finished in 1.59s
+
+running 7 tests
+test robots_txt_is_served_by_global_module ... ok
+test weight_order_robots_beats_pow ... ok
+test pow_module_challenges_unknown_client ... ok
+test body_required_module_forwards_body_to_upstream ... ok
+test unknown_path_falls_back_to_prefix_catchall ... ok
+test websocket_upgrade_through_module_chain ... ok
+test path_routing_distinguishes_exact_api_from_prefix_slash ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.38s
+
+
+running 5 tests
+test module_weight_patch_takes_effect_within_few_seconds ... ok
+
+thread 'module_addition_takes_effect_within_few_seconds' (21621967) panicked at tests/tests/config_reload_e2e.rs:84:5:
+ksbh did not converge after baseline /hostname: last observation was `status 401`
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'ingress_backend_swap_takes_effect_within_few_seconds' (21621965) panicked at tests/tests/config_reload_e2e.rs:84:5:
+ksbh did not converge after baseline /hostname: last observation was `status 401`
+test module_addition_takes_effect_within_few_seconds ... FAILED
+test ingress_backend_swap_takes_effect_within_few_seconds ... FAILED
+
+thread 'module_deletion_takes_effect_within_few_seconds' (21621968) panicked at tests/tests/config_reload_e2e.rs:84:5:
+ksbh did not converge after baseline /hostname: last observation was `status 401`
+
+thread 'ingress_path_change_takes_effect_within_few_seconds' (21621966) panicked at tests/tests/config_reload_e2e.rs:84:5:
+ksbh did not converge after baseline /hostname: last observation was `status 401`
+test module_deletion_takes_effect_within_few_seconds ... FAILED
+test ingress_path_change_takes_effect_within_few_seconds ... FAILED
+
+failures:
+
+failures:
+    ingress_backend_swap_takes_effect_within_few_seconds
+    ingress_path_change_takes_effect_within_few_seconds
+    module_addition_takes_effect_within_few_seconds
+    module_deletion_takes_effect_within_few_seconds
+
+test result: FAILED. 1 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.40s
+
+e2e-kubernetes-provider failed (line 486): "${test_bin}" --ignored --nocapture "${extra_args[@]}"
+ksbh pod logs (ksbh/ksbh-6b45c759bd-8jp6p, tail=100):
+[2m2026-06-16T10:02:52.386960Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.386972Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.386975Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.386979Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.386982Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.387029Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-pow-022867c0-4d12-43d1-9ae7-23f5887d8cf8" wrote a response, stopping module chain
+[2m2026-06-16T10:02:52.387024Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.387077Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.387094Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.387105Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.387108Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.387111Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.387114Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.387139Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-pow-19134021-e4ab-4b3e-9263-cc5d1c814d44" wrote a response, stopping module chain
+[2m2026-06-16T10:02:52.387165Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.387168Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.387171Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.387173Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.387235Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.387238Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.387241Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.387243Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.404076Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.404097Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.404101Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.404104Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.404116Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.404119Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.404122Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.404124Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.404168Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-pow-cb82e9ce-b697-4899-8750-c7b853d23bfc" wrote a response, stopping module chain
+[2m2026-06-16T10:02:52.404291Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.404302Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.404305Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.404308Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.404338Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.404341Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.404344Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.404347Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.404353Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.404361Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.404364Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.404366Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.404383Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-pow-a4c59c70-e180-493e-841b-6bd1c5115bb5" wrote a response, stopping module chain
+[2m2026-06-16T10:02:52.404463Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.404509Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.404518Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.404521Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.640937Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.640958Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.640962Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.640965Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.640978Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.640981Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.640984Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.640987Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.641057Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-pow-022867c0-4d12-43d1-9ae7-23f5887d8cf8" wrote a response, stopping module chain
+[2m2026-06-16T10:02:52.641190Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.641219Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.641222Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.641224Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.641254Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.641257Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.641260Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.641263Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.641270Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.641273Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.641276Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.641280Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.641297Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-pow-19134021-e4ab-4b3e-9263-cc5d1c814d44" wrote a response, stopping module chain
+[2m2026-06-16T10:02:52.641379Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.641383Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.641385Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.641387Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.658820Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.658843Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.658846Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.658850Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.658864Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.658867Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.658872Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.658875Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.658892Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.658914Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.658917Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.658921Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.658923Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-pow-a4c59c70-e180-493e-841b-6bd1c5115bb5" wrote a response, stopping module chain
+[2m2026-06-16T10:02:52.658933Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.658936Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.658939Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.658942Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.658981Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-pow-cb82e9ce-b697-4899-8750-c7b853d23bfc" wrote a response, stopping module chain
+[2m2026-06-16T10:02:52.659066Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.659073Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.659075Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.659077Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+[2m2026-06-16T10:02:52.659096Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8" executed successfully
+[2m2026-06-16T10:02:52.659099Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44" executed successfully
+[2m2026-06-16T10:02:52.659102Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5" executed successfully
+[2m2026-06-16T10:02:52.659104Z[0m [34mDEBUG[0m [2mksbh_core::modules::chain[0m[2m:[0m Module "multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc" executed successfully
+ksbh pod logs (ksbh-trusted-proxies/ksbh-trusted-proxies-764f8c767f-cqp79, tail=100):
+[2m2026-06-16T10:02:37.754970Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-e75928cf-e7ce-4434-81c7-9bc7f474a99b.ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.755008Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Reconcilied module: multiservice-pow-a4c59c70-e180-493e-841b-6bd1c5115bb5
+[2m2026-06-16T10:02:37.757303Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Module 'multiservice-robots-783fc719-69f2-4654-a1fa-5f46aa93f440' has secret_ref: name='multiservice-robots-secret-783fc719-69f2-4654-a1fa-5f46aa93f440', namespace='ksbh-783fc719-69f2-4654-a1fa-5f46aa93f440'
+[2m2026-06-16T10:02:37.758587Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Module 'multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5' has secret_ref: name='multiservice-robots-secret-a4c59c70-e180-493e-841b-6bd1c5115bb5', namespace='ksbh-a4c59c70-e180-493e-841b-6bd1c5115bb5'
+[2m2026-06-16T10:02:37.758687Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56/multiservice-ingress-8d0ee901-bbfd-4f48-b926-18e7d05dbb56' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56/multiservice-ingress-8d0ee901-bbfd-4f48-b926-18e7d05dbb56" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.758695Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.758701Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-e75928cf-e7ce-4434-81c7-9bc7f474a99b.ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.758747Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Reconcilied module: multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc
+[2m2026-06-16T10:02:37.758755Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Module 'multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc' has secret_ref: name='multiservice-robots-secret-cb82e9ce-b697-4899-8750-c7b853d23bfc', namespace='ksbh-cb82e9ce-b697-4899-8750-c7b853d23bfc'
+[2m2026-06-16T10:02:37.758865Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Module 'multiservice-pow-022867c0-4d12-43d1-9ae7-23f5887d8cf8' has secret_ref: name='multiservice-pow-secret-022867c0-4d12-43d1-9ae7-23f5887d8cf8', namespace='ksbh-022867c0-4d12-43d1-9ae7-23f5887d8cf8'
+[2m2026-06-16T10:02:37.759484Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-e75928cf-e7ce-4434-81c7-9bc7f474a99b.ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.759499Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.759505Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56/multiservice-ingress-8d0ee901-bbfd-4f48-b926-18e7d05dbb56' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56/multiservice-ingress-8d0ee901-bbfd-4f48-b926-18e7d05dbb56" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.759551Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Reconcilied module: multiservice-robots-19134021-e4ab-4b3e-9263-cc5d1c814d44
+[2m2026-06-16T10:02:37.762831Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.762851Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56/multiservice-ingress-8d0ee901-bbfd-4f48-b926-18e7d05dbb56' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56/multiservice-ingress-8d0ee901-bbfd-4f48-b926-18e7d05dbb56" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.762856Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-e75928cf-e7ce-4434-81c7-9bc7f474a99b.ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.762904Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Reconcilied module: multiservice-robots-cb82e9ce-b697-4899-8750-c7b853d23bfc
+[2m2026-06-16T10:02:37.763011Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.763021Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56/multiservice-ingress-8d0ee901-bbfd-4f48-b926-18e7d05dbb56' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56/multiservice-ingress-8d0ee901-bbfd-4f48-b926-18e7d05dbb56" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.763026Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-e75928cf-e7ce-4434-81c7-9bc7f474a99b.ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.763063Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Reconcilied module: multiservice-robots-783fc719-69f2-4654-a1fa-5f46aa93f440
+[2m2026-06-16T10:02:37.763113Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-e75928cf-e7ce-4434-81c7-9bc7f474a99b.ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.763118Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.763123Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56/multiservice-ingress-8d0ee901-bbfd-4f48-b926-18e7d05dbb56' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56/multiservice-ingress-8d0ee901-bbfd-4f48-b926-18e7d05dbb56" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.763191Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Reconcilied module: multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5
+[2m2026-06-16T10:02:37.763199Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Module 'multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5' has secret_ref: name='multiservice-robots-secret-a4c59c70-e180-493e-841b-6bd1c5115bb5', namespace='ksbh-a4c59c70-e180-493e-841b-6bd1c5115bb5'
+[2m2026-06-16T10:02:37.765930Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-e75928cf-e7ce-4434-81c7-9bc7f474a99b.ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.765948Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-e75928cf-e7ce-4434-81c7-9bc7f474a99b.ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.765954Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56/multiservice-ingress-8d0ee901-bbfd-4f48-b926-18e7d05dbb56' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56/multiservice-ingress-8d0ee901-bbfd-4f48-b926-18e7d05dbb56" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.766002Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Reconcilied module: multiservice-pow-022867c0-4d12-43d1-9ae7-23f5887d8cf8
+[2m2026-06-16T10:02:37.766013Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Module 'multiservice-pow-022867c0-4d12-43d1-9ae7-23f5887d8cf8' has secret_ref: name='multiservice-pow-secret-022867c0-4d12-43d1-9ae7-23f5887d8cf8', namespace='ksbh-022867c0-4d12-43d1-9ae7-23f5887d8cf8'
+[2m2026-06-16T10:02:37.766737Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-cb82e9ce-b697-4899-8750-c7b853d23bfc
+[2m2026-06-16T10:02:37.766813Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-cb82e9ce-b697-4899-8750-c7b853d23bfc
+[2m2026-06-16T10:02:37.767385Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-19134021-e4ab-4b3e-9263-cc5d1c814d44
+[2m2026-06-16T10:02:37.767431Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-19134021-e4ab-4b3e-9263-cc5d1c814d44
+[2m2026-06-16T10:02:37.768429Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.768461Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56/multiservice-ingress-8d0ee901-bbfd-4f48-b926-18e7d05dbb56' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56/multiservice-ingress-8d0ee901-bbfd-4f48-b926-18e7d05dbb56" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.768474Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-e75928cf-e7ce-4434-81c7-9bc7f474a99b.ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.768621Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Reconcilied module: multiservice-robots-a4c59c70-e180-493e-841b-6bd1c5115bb5
+[2m2026-06-16T10:02:37.768872Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Module 'multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8' has secret_ref: name='multiservice-robots-secret-022867c0-4d12-43d1-9ae7-23f5887d8cf8', namespace='ksbh-022867c0-4d12-43d1-9ae7-23f5887d8cf8'
+[2m2026-06-16T10:02:37.773625Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-e75928cf-e7ce-4434-81c7-9bc7f474a99b.ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.773644Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.773650Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56/multiservice-ingress-8d0ee901-bbfd-4f48-b926-18e7d05dbb56' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56/multiservice-ingress-8d0ee901-bbfd-4f48-b926-18e7d05dbb56" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.773717Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Reconcilied module: multiservice-pow-022867c0-4d12-43d1-9ae7-23f5887d8cf8
+[2m2026-06-16T10:02:37.773838Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-a4c59c70-e180-493e-841b-6bd1c5115bb5
+[2m2026-06-16T10:02:37.773895Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-a4c59c70-e180-493e-841b-6bd1c5115bb5
+[2m2026-06-16T10:02:37.775702Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.775714Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.775720Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-e75928cf-e7ce-4434-81c7-9bc7f474a99b.ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.775768Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Reconcilied module: multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8
+[2m2026-06-16T10:02:37.775825Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Module 'multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8' has secret_ref: name='multiservice-robots-secret-022867c0-4d12-43d1-9ae7-23f5887d8cf8', namespace='ksbh-022867c0-4d12-43d1-9ae7-23f5887d8cf8'
+[2m2026-06-16T10:02:37.777369Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.777462Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-e75928cf-e7ce-4434-81c7-9bc7f474a99b.ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.777474Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-e75928cf-e7ce-4434-81c7-9bc7f474a99b.ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.777562Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Reconcilied module: multiservice-robots-022867c0-4d12-43d1-9ae7-23f5887d8cf8
+[2m2026-06-16T10:02:37.778714Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-e75928cf-e7ce-4434-81c7-9bc7f474a99b.ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.778731Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-e75928cf-e7ce-4434-81c7-9bc7f474a99b.ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.778737Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.778909Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-022867c0-4d12-43d1-9ae7-23f5887d8cf8
+[2m2026-06-16T10:02:37.780582Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-022867c0-4d12-43d1-9ae7-23f5887d8cf8
+[2m2026-06-16T10:02:37.795387Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b/multiservice-ingress-e75928cf-e7ce-4434-81c7-9bc7f474a99b" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.ksbh-8d0ee901-bbfd-4f48-b926-18e7d05dbb56.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-e75928cf-e7ce-4434-81c7-9bc7f474a99b.ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.795425Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64/multiservice-ingress-6b3a009c-dbe8-45a9-ad25-4b97f558ff64" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-e75928cf-e7ce-4434-81c7-9bc7f474a99b.ksbh-e75928cf-e7ce-4434-81c7-9bc7f474a99b.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.795683Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7/multiservice-ingress-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.ksbh-6b3a009c-dbe8-45a9-ad25-4b97f558ff64.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.803473Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Reconcilied module: multiservice-pow-783fc719-69f2-4654-a1fa-5f46aa93f440
+[2m2026-06-16T10:02:37.819255Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::module_controller[0m[2m:[0m Reconcilied module: multiservice-robots-783fc719-69f2-4654-a1fa-5f46aa93f440
+[2m2026-06-16T10:02:37.837195Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-19134021-e4ab-4b3e-9263-cc5d1c814d44/multiservice-ingress-19134021-e4ab-4b3e-9263-cc5d1c814d44' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-19134021-e4ab-4b3e-9263-cc5d1c814d44/multiservice-ingress-19134021-e4ab-4b3e-9263-cc5d1c814d44" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.ksbh-f8eea4d3-7c35-406f-9e24-4681e2fe9ee7.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-19134021-e4ab-4b3e-9263-cc5d1c814d44.ksbh-19134021-e4ab-4b3e-9263-cc5d1c814d44.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.837311Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-19134021-e4ab-4b3e-9263-cc5d1c814d44
+[2m2026-06-16T10:02:37.838514Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-a4c59c70-e180-493e-841b-6bd1c5115bb5/multiservice-ingress-a4c59c70-e180-493e-841b-6bd1c5115bb5' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-a4c59c70-e180-493e-841b-6bd1c5115bb5/multiservice-ingress-a4c59c70-e180-493e-841b-6bd1c5115bb5" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-19134021-e4ab-4b3e-9263-cc5d1c814d44.ksbh-19134021-e4ab-4b3e-9263-cc5d1c814d44.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-a4c59c70-e180-493e-841b-6bd1c5115bb5.ksbh-a4c59c70-e180-493e-841b-6bd1c5115bb5.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.838568Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-022867c0-4d12-43d1-9ae7-23f5887d8cf8/multiservice-ingress-022867c0-4d12-43d1-9ae7-23f5887d8cf8' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-022867c0-4d12-43d1-9ae7-23f5887d8cf8/multiservice-ingress-022867c0-4d12-43d1-9ae7-23f5887d8cf8" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-a4c59c70-e180-493e-841b-6bd1c5115bb5.ksbh-a4c59c70-e180-493e-841b-6bd1c5115bb5.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-022867c0-4d12-43d1-9ae7-23f5887d8cf8.ksbh-022867c0-4d12-43d1-9ae7-23f5887d8cf8.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.838596Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-a4c59c70-e180-493e-841b-6bd1c5115bb5
+[2m2026-06-16T10:02:37.838600Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-022867c0-4d12-43d1-9ae7-23f5887d8cf8
+[2m2026-06-16T10:02:37.841109Z[0m [33m WARN[0m [2mksbh_core::routing::router[0m[2m:[0m conflicting exact path from ingress 'ksbh-cb82e9ce-b697-4899-8750-c7b853d23bfc/multiservice-ingress-cb82e9ce-b697-4899-8750-c7b853d23bfc' on host 'multiservice.test.local', new ingress wins [3mingress[0m[2m=[0m"ksbh-cb82e9ce-b697-4899-8750-c7b853d23bfc/multiservice-ingress-cb82e9ce-b697-4899-8750-c7b853d23bfc" [3mhost[0m[2m=[0m"multiservice.test.local" [3mpath[0m[2m=[0m"/hostname" [3mexisting_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-022867c0-4d12-43d1-9ae7-23f5887d8cf8.ksbh-022867c0-4d12-43d1-9ae7-23f5887d8cf8.svc.cluster.local", port: 80 }) [3mnew_backend[0m[2m=[0mUpstream(Upstream { name: "e2e-multiservice-api-cb82e9ce-b697-4899-8750-c7b853d23bfc.ksbh-cb82e9ce-b697-4899-8750-c7b853d23bfc.svc.cluster.local", port: 80 })
+[2m2026-06-16T10:02:37.841179Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-cb82e9ce-b697-4899-8750-c7b853d23bfc
+[2m2026-06-16T10:02:40.077816Z[0m [34mDEBUG[0m [2mksbh::apps[0m[2m:[0m StaticHttpApp: read_request: true
+[2m2026-06-16T10:02:40.077852Z[0m [34mDEBUG[0m [2mksbh::apps[0m[2m:[0m http_request_info: scheme=http method=GET path=/healthz
+[2m2026-06-16T10:02:41.310897Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-93db6a01-026a-46e6-8433-10db0d051518
+[2m2026-06-16T10:02:41.315732Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-93db6a01-026a-46e6-8433-10db0d051518
+[2m2026-06-16T10:02:41.324144Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-93db6a01-026a-46e6-8433-10db0d051518
+[2m2026-06-16T10:02:41.529527Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-d481dfa1-4fd5-446b-bad8-45da0cd77015
+[2m2026-06-16T10:02:41.625622Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-93db6a01-026a-46e6-8433-10db0d051518
+[2m2026-06-16T10:02:41.765030Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-2053cc93-8faa-4826-adcc-9a52100f34bc
+[2m2026-06-16T10:02:41.772282Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-2053cc93-8faa-4826-adcc-9a52100f34bc
+[2m2026-06-16T10:02:41.773409Z[0m [31mERROR[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m IngressController stream error: error_type=ObjectNotFound(ObjectRef { dyntype: ApiResource { group: "networking.k8s.io", version: "v1", api_version: "networking.k8s.io/v1", kind: "Ingress", plural: "ingresses" }, name: "multiservice-ingress-d481dfa1-4fd5-446b-bad8-45da0cd77015", namespace: Some("ksbh-d481dfa1-4fd5-446b-bad8-45da0cd77015"), extra: Extra { resource_version: Some("929"), uid: Some("a8611731-58f4-4b22-8fbb-0d94f11bf000") } }), error=tried to reconcile object Ingress.v1.networking.k8s.io/multiservice-ingress-d481dfa1-4fd5-446b-bad8-45da0cd77015.ksbh-d481dfa1-4fd5-446b-bad8-45da0cd77015 that was not found in local store
+[2m2026-06-16T10:02:41.777528Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-2053cc93-8faa-4826-adcc-9a52100f34bc
+[2m2026-06-16T10:02:41.780864Z[0m [31mERROR[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m IngressController stream error: error_type=ObjectNotFound(ObjectRef { dyntype: ApiResource { group: "networking.k8s.io", version: "v1", api_version: "networking.k8s.io/v1", kind: "Ingress", plural: "ingresses" }, name: "multiservice-ingress-d481dfa1-4fd5-446b-bad8-45da0cd77015", namespace: Some("ksbh-d481dfa1-4fd5-446b-bad8-45da0cd77015"), extra: Extra { resource_version: Some("929"), uid: Some("a8611731-58f4-4b22-8fbb-0d94f11bf000") } }), error=tried to reconcile object Ingress.v1.networking.k8s.io/multiservice-ingress-d481dfa1-4fd5-446b-bad8-45da0cd77015.ksbh-d481dfa1-4fd5-446b-bad8-45da0cd77015 that was not found in local store
+[2m2026-06-16T10:02:41.786735Z[0m [31mERROR[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m IngressController stream error: error_type=ObjectNotFound(ObjectRef { dyntype: ApiResource { group: "networking.k8s.io", version: "v1", api_version: "networking.k8s.io/v1", kind: "Ingress", plural: "ingresses" }, name: "multiservice-ingress-d481dfa1-4fd5-446b-bad8-45da0cd77015", namespace: Some("ksbh-d481dfa1-4fd5-446b-bad8-45da0cd77015"), extra: Extra { resource_version: Some("929"), uid: Some("a8611731-58f4-4b22-8fbb-0d94f11bf000") } }), error=tried to reconcile object Ingress.v1.networking.k8s.io/multiservice-ingress-d481dfa1-4fd5-446b-bad8-45da0cd77015.ksbh-d481dfa1-4fd5-446b-bad8-45da0cd77015 that was not found in local store
+[2m2026-06-16T10:02:41.984136Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-2053cc93-8faa-4826-adcc-9a52100f34bc
+[2m2026-06-16T10:02:43.945142Z[0m [34mDEBUG[0m [2mksbh::apps[0m[2m:[0m StaticHttpApp: read_request: true
+[2m2026-06-16T10:02:43.945172Z[0m [34mDEBUG[0m [2mksbh::apps[0m[2m:[0m http_request_info: scheme=http method=GET path=/healthz
+[2m2026-06-16T10:02:45.077006Z[0m [34mDEBUG[0m [2mksbh::apps[0m[2m:[0m StaticHttpApp: read_request: true
+[2m2026-06-16T10:02:45.077026Z[0m [34mDEBUG[0m [2mksbh::apps[0m[2m:[0m http_request_info: scheme=http method=GET path=/healthz
+[2m2026-06-16T10:02:47.916333Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-783fc719-69f2-4654-a1fa-5f46aa93f440
+[2m2026-06-16T10:02:47.923402Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-783fc719-69f2-4654-a1fa-5f46aa93f440
+[2m2026-06-16T10:02:47.928970Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-783fc719-69f2-4654-a1fa-5f46aa93f440
+[2m2026-06-16T10:02:48.046746Z[0m [34mDEBUG[0m [2mksbh_config_providers_kubernetes::provider::ingress_controller[0m[2m:[0m Reconcilied ingress: multiservice-ingress-783fc719-69f2-4654-a1fa-5f46aa93f440
+[2m2026-06-16T10:02:48.945296Z[0m [34mDEBUG[0m [2mksbh::apps[0m[2m:[0m StaticHttpApp: read_request: true
+[2m2026-06-16T10:02:48.945329Z[0m [34mDEBUG[0m [2mksbh::apps[0m[2m:[0m http_request_info: scheme=http method=GET path=/healthz
+[2m2026-06-16T10:02:50.078751Z[0m [34mDEBUG[0m [2mksbh::apps[0m[2m:[0m StaticHttpApp: read_request: true
+[2m2026-06-16T10:02:50.078775Z[0m [34mDEBUG[0m [2mksbh::apps[0m[2m:[0m http_request_info: scheme=http method=GET path=/healthz
+Deleting cluster "ksbh-local-cluster" ...
+Deleted nodes: ["ksbh-local-cluster-control-plane"]
+[e2e] ERROR task failed

@@ -33,13 +33,15 @@ rand = { workspace = true }
 jsonwebtoken = { workspace = true, default-features = false, features = ["rust_crypto"] }
 urlencoding = { workspace = true }
 rmp-serde = { workspace = true }
-scc = { workspace = true }
-digest = { workspace = true }
+dashmap = { workspace = true }
 hex = { workspace = true }
 httpmock = { workspace = true }
 reqwest = { workspace = true, default-features = false, features = ["json", "rustls-tls"] }
 tempfile = { workspace = true }
 rcgen = "0.13.2"
+openssl = "0.10.75"
+tokio-tungstenite = { version = "0.24.0", features = ["native-tls"] }
+serde_yaml = "0.9"
 
 [dependencies.kube]
 workspace = true
@@ -60,8 +62,7 @@ rand = { workspace = true }
 jsonwebtoken = { workspace = true, default-features = false, features = ["rust_crypto"] }
 urlencoding = { workspace = true }
 rmp-serde = { workspace = true }
-scc = { workspace = true }
-digest = { workspace = true }
+dashmap = { workspace = true }
 hex = { workspace = true }
 httpmock = { workspace = true }
 reqwest = { workspace = true, default-features = false, features = ["json", "rustls-tls"] }

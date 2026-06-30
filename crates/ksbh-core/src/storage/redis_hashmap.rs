@@ -1,15 +1,17 @@
 //! A very naive attempt at keeping some values in memory and storing them into Redis after memory TTL expires.
 
+use ksbh_types::KsbhMap;
+
 /// Hot/cold cache with Redis persistence.
 ///
 /// - Hot cache: in-memory with TTL (default 1 hour)
 /// - Cold cache: Redis with separate TTL (default 24 hours)
 #[derive(Clone)]
-pub struct RedisHashMap<K, V> {
+pub struct RedisHashMap<K: ::std::cmp::Eq + ::std::hash::Hash, V> {
     ttl: tokio::time::Duration,
     redis_ttl: tokio::time::Duration,
-    container: ::std::sync::Arc<scc::HashMap<K, StoredValue<V>>>,
-    redis_connection: Option<::std::sync::Arc<super::Storage>>,
+    container: crate::KsbhArc<KsbhMap<K, StoredValue<V>>>,
+    redis_connection: Option<crate::KsbhArc<super::Storage>>,
 }
 
 /// A value stored in the hot cache with expiration time.
@@ -19,7 +21,7 @@ pub struct StoredValue<V> {
     value: V,
 }
 
-impl<K, V> ::std::fmt::Debug for RedisHashMap<K, V> {
+impl<K: ::std::cmp::Eq + ::std::hash::Hash, V> ::std::fmt::Debug for RedisHashMap<K, V> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "ttl: {:?}, redis_ttl: {:?}", self.ttl, self.redis_ttl)
     }
@@ -57,45 +59,43 @@ where
     pub fn new(
         ttl: Option<tokio::time::Duration>,
         redis_ttl: Option<tokio::time::Duration>,
-        redis_connection: Option<::std::sync::Arc<super::Storage>>,
+        redis_connection: Option<crate::KsbhArc<super::Storage>>,
     ) -> Self {
         Self {
             ttl: ttl.unwrap_or(tokio::time::Duration::from_hours(1)),
             redis_ttl: redis_ttl.unwrap_or(tokio::time::Duration::from_hours(24)),
             redis_connection,
-            container: ::std::sync::Arc::new(scc::HashMap::new()),
+            container: crate::KsbhArc::new(KsbhMap::new()),
         }
     }
 
-    pub fn storage(&self) -> Option<&::std::sync::Arc<super::Storage>> {
+    pub fn storage(&self) -> Option<&crate::KsbhArc<super::Storage>> {
         self.redis_connection.as_ref()
     }
 
-    pub async fn get_hot(
-        &self,
-        key: &K,
-    ) -> Option<scc::hash_map::OccupiedEntry<'_, K, StoredValue<V>>> {
+    pub fn get_hot(&self, key: &K) -> Option<dashmap::mapref::one::RefMut<'_, K, StoredValue<V>>> {
         let now = tokio::time::Instant::now();
 
-        if let Some(mut v) = self.container.get_async(key).await
+        if let Some(mut v) = self.container.get_mut(key)
             && v.expires > now
         {
             v.expires = now + self.ttl;
             return Some(v);
         }
 
-        self.container.remove_sync(key);
+        self.container.remove(key);
         None
     }
 
     pub fn get_hot_sync(&self, key: &K) -> Option<V> {
         let now = tokio::time::Instant::now();
 
-        if let Some(v) = self.container.get_sync(key) {
+        if let Some(v) = self.container.get(key) {
             if v.expires > now {
                 return Some(v.value.clone());
             }
-            self.container.remove_sync(key);
+            drop(v);
+            self.container.remove(key);
         }
         None
     }
@@ -116,20 +116,17 @@ where
         None
     }
 
-    pub async fn get_cold(
-        &self,
-        key: K,
-    ) -> Option<scc::hash_map::OccupiedEntry<'_, K, StoredValue<V>>> {
+    pub fn get_cold(&self, key: K) -> Option<dashmap::mapref::one::RefMut<'_, K, StoredValue<V>>> {
         let now = tokio::time::Instant::now();
 
-        if let Some(mut v) = self.container.get_async(&key).await
+        if let Some(mut v) = self.container.get_mut(&key)
             && v.expires > now
         {
             v.expires = now + self.ttl;
             return Some(v);
         }
 
-        self.container.remove_sync(&key);
+        self.container.remove(&key);
 
         if let Some(redis) = self.redis_connection.clone()
             && let Ok(mut conn) = redis.get_redis()
@@ -148,42 +145,41 @@ where
                     expires: tokio::time::Instant::now() + self.ttl,
                     value: decoded,
                 };
-                self.container.upsert_async(key.clone(), value).await;
+                self.container.insert(key.clone(), value);
 
-                return self.container.get_async(&key).await;
+                return self.container.get_mut(&key);
             }
         }
 
         None
     }
 
-    pub async fn upsert(&self, key: K, value: V) -> Option<StoredValue<V>> {
-        self.container
-            .upsert_async(
-                key,
-                StoredValue {
-                    value,
-                    expires: tokio::time::Instant::now() + self.ttl,
-                },
-            )
-            .await
+    pub fn upsert(&self, key: K, value: V) -> Option<StoredValue<V>> {
+        self.container.insert(
+            key,
+            StoredValue {
+                value,
+                expires: tokio::time::Instant::now() + self.ttl,
+            },
+        )
     }
 
     pub fn get_sync(&self, key: &K) -> Option<V> {
         let now = tokio::time::Instant::now();
 
-        if let Some(v) = self.container.get_sync(key) {
+        if let Some(v) = self.container.get(key) {
             if v.expires > now {
                 return Some(v.value.clone());
             }
-            self.container.remove_sync(key);
+            drop(v);
+            self.container.remove(key);
         }
         None
     }
 
     pub fn set_sync(&self, key: K, value: V) -> Option<V> {
         self.container
-            .upsert_sync(
+            .insert(
                 key,
                 StoredValue {
                     value,
@@ -196,7 +192,7 @@ where
     pub fn set_with_ttl_sync(&self, key: K, value: V, ttl_secs: u64) -> Option<V> {
         let ttl = tokio::time::Duration::from_secs(ttl_secs);
         self.container
-            .upsert_sync(
+            .insert(
                 key,
                 StoredValue {
                     value,
@@ -207,7 +203,7 @@ where
     }
 
     pub fn remove_sync(&self, key: &K) {
-        self.container.remove_sync(key);
+        self.container.remove(key);
     }
 
     pub fn get_redis_sync(&self, key: &K) -> Option<V> {
@@ -228,11 +224,7 @@ where
         }
     }
 
-    pub fn set_redis_sync(&self, key: K, value: V) -> bool {
-        self.set_redis_sync_ref(&key, &value)
-    }
-
-    pub fn set_redis_sync_ref(&self, key: &K, value: &V) -> bool {
+    pub fn set_redis(&self, key: &K, value: &V) -> bool {
         let redis = match self.redis_connection.as_ref() {
             Some(r) => r,
             None => return false,
@@ -259,11 +251,7 @@ where
             .is_ok()
     }
 
-    pub fn set_redis_sync_with_ttl(&self, key: K, value: V, ttl_secs: u64) -> bool {
-        self.set_redis_sync_with_ttl_ref(&key, &value, ttl_secs)
-    }
-
-    pub fn set_redis_sync_with_ttl_ref(&self, key: &K, value: &V, ttl_secs: u64) -> bool {
+    pub fn set_redis_with_ttl(&self, key: &K, value: &V, ttl_secs: u64) -> bool {
         let redis = match self.redis_connection.as_ref() {
             Some(r) => r,
             None => return false,
@@ -355,114 +343,12 @@ where
             .is_ok()
     }
 
-    fn incr_hash_impl(
-        key_bytes: &[u8],
-        field: &str,
-        delta: i64,
-        conn: &mut Box<dyn redis::ConnectionLike + Send>,
-    ) -> bool {
-        redis::cmd("HINCRBY")
-            .arg(key_bytes)
-            .arg(field)
-            .arg(delta)
-            .query::<i64>(conn.as_mut())
-            .is_ok()
-    }
-
-    pub fn incr_hash_sync(&self, key: &K, field: &str, delta: i64) -> bool {
-        let key_bytes = match rmp_serde::to_vec(key) {
-            Ok(k) => k,
-            Err(_) => return false,
-        };
-        self.incr_hash_by_key_bytes(&key_bytes, field, delta)
-    }
-
-    pub fn incr_hash_by_key_bytes_sync(&self, key_bytes: &[u8], field: &str, delta: i64) -> bool {
-        self.incr_hash_by_key_bytes(key_bytes, field, delta)
-    }
-
-    fn incr_hash_by_key_bytes(&self, key_bytes: &[u8], field: &str, delta: i64) -> bool {
-        let redis = match self.redis_connection.as_ref() {
-            Some(r) => r,
-            None => return false,
-        };
-
-        let mut conn = match redis.get_redis() {
-            Ok(c) => c,
-            Err(_) => return false,
-        };
-
-        if Self::incr_hash_impl(key_bytes, field, delta, &mut conn) {
-            return true;
-        }
-
-        let mut conn = match redis.get_redis() {
-            Ok(c) => c,
-            Err(_) => return false,
-        };
-        Self::incr_hash_impl(key_bytes, field, delta, &mut conn)
-    }
-
     pub fn get_hash_field_sync(&self, key: &K, field: &str) -> Option<u32> {
         let key_bytes = match rmp_serde::to_vec(key) {
             Ok(k) => k,
             Err(_) => return None,
         };
         self.get_hash_field_by_key_bytes_sync(&key_bytes, field)
-    }
-
-    pub fn incr_hash_async(&self, key: K, field: &'static str, delta: i64) {
-        let redis = match self.redis_connection.clone() {
-            Some(r) => r,
-            None => return,
-        };
-
-        let key_for_task = match rmp_serde::to_vec(&key) {
-            Ok(k) => k,
-            Err(_) => return,
-        };
-
-        let field_static = field;
-        let redis_for_retry = redis.clone();
-        let key_for_retry = key_for_task.clone();
-
-        tokio::spawn(async move {
-            let result = tokio::task::spawn_blocking(move || {
-                let mut conn = match redis.get_redis() {
-                    Ok(c) => c,
-                    Err(_) => return Err(()),
-                };
-
-                let res = redis::cmd("HINCRBY")
-                    .arg(&key_for_task)
-                    .arg(field_static)
-                    .arg(delta)
-                    .query::<i64>(&mut *conn);
-
-                match res {
-                    Ok(_) => Ok(()),
-                    Err(_) => Err(()),
-                }
-            })
-            .await;
-
-            if result.is_err() || result.unwrap().is_err() {
-                tokio::spawn(async move {
-                    let _ = tokio::task::spawn_blocking(move || {
-                        let mut conn = match redis_for_retry.get_redis() {
-                            Ok(c) => c,
-                            Err(_) => return,
-                        };
-                        let _ = redis::cmd("HINCRBY")
-                            .arg(&key_for_retry)
-                            .arg(field_static)
-                            .arg(delta)
-                            .query::<i64>(&mut *conn);
-                    })
-                    .await;
-                });
-            }
-        });
     }
 
     pub fn get_hash_all_sync(&self, key: &K) -> Option<(u32, u32)> {
@@ -560,7 +446,7 @@ where
                     let now = tokio::time::Instant::now();
                     let mut to_store = Vec::new();
 
-                    container.retain_sync(|key, value| {
+                    container.retain(|key, value| {
                         if value.expires <= now {
                             to_store.push((key.clone(), value.value.clone()));
                             false

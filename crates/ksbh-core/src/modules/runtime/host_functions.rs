@@ -1,23 +1,23 @@
 use ksbh_modules_abi::{
     functions::KSBHHostSignalKind,
-    prelude::{KSBHBytes, KSBHHostFnReturn, KSBHString},
+    prelude::{KSBHBytes, KSBHHostFnReturn, KSBHStorageScope, KSBHString},
     types::KSBHHostCtxHandle,
 };
 
-use super::active_call::{Keyspace, resolve_active_call};
+use super::active_call::ActiveModuleCall;
 
-const MAX_SESSION_DATA_SIZE: usize = 1024 * 1024;
+const MAX_STORAGE_DATA_SIZE: usize = 1024 * 1024;
+
+fn resolve_call(handle: KSBHHostCtxHandle) -> &'static ActiveModuleCall {
+    unsafe { &*(handle.inner as *const ActiveModuleCall) }
+}
 
 pub(crate) unsafe extern "C" fn host_fn_log(
     ctx_handle: KSBHHostCtxHandle,
     level: ksbh_modules_abi::types::LogLevel,
     message: KSBHBytes,
 ) -> KSBHHostFnReturn {
-    let active_call = match resolve_active_call(ctx_handle) {
-        Ok(call) => call,
-        Err(ret) => return ret,
-    };
-
+    let active_call = resolve_call(ctx_handle);
     let message = ::std::str::from_utf8(message.as_slice()).unwrap_or_default();
     let formatted = format!("[module: {}] {}", active_call.module_name, message);
 
@@ -32,31 +32,13 @@ pub(crate) unsafe extern "C" fn host_fn_log(
     KSBHHostFnReturn::Success
 }
 
-pub(crate) unsafe extern "C" fn host_fn_free_bytes(ctx_handle: KSBHHostCtxHandle, data: KSBHBytes) {
-    let active_call = match resolve_active_call(ctx_handle) {
-        Ok(call) => call,
-        Err(_) => return,
-    };
-
-    if data.ptr.is_null() || data.len == 0 {
-        return;
-    }
-
-    active_call.free_session_buffer(data.ptr);
-}
-
 pub(crate) unsafe extern "C" fn host_fn_reputation_good_boy(
     ctx_handle: KSBHHostCtxHandle,
 ) -> KSBHHostFnReturn {
-    let active_call = match resolve_active_call(ctx_handle) {
-        Ok(call) => call,
-        Err(ret) => return ret,
-    };
-
+    let active_call = resolve_call(ctx_handle);
     active_call
-        .session_store
-        .reputation_good_boy(active_call.reputation_key, active_call.client_ip);
-
+        .reputation_store
+        .good_boy(active_call.reputation_key);
     KSBHHostFnReturn::Success
 }
 
@@ -67,30 +49,16 @@ pub(crate) unsafe extern "C" fn host_fn_reputation_get_score(
     if out.is_null() {
         return KSBHHostFnReturn::BadArgument;
     }
-
-    let active_call = match resolve_active_call(ctx_handle) {
-        Ok(call) => call,
-        Err(ret) => return ret,
-    };
-
+    let active_call = resolve_call(ctx_handle);
     let score = active_call
-        .session_store
-        .reputation_get_score(active_call.reputation_key, active_call.client_ip);
-
+        .reputation_store
+        .get_score(active_call.reputation_key, active_call.client_ip);
     unsafe {
         *out = score;
     }
-
     KSBHHostFnReturn::Success
 }
 
-/// Returns a host-wide runtime signal (in-flight requests, recent error rate, etc).
-///
-/// `RUNTIME_SIGNALS` is a process-global counter, not a per-call field: every
-/// `request_started` / `observe_completion` writes to the same static. The
-/// `ctx_handle` is checked only as a liveness guard — the calling module must
-/// still have an active call registered — and the result is not derived from
-/// the per-call context.
 pub(crate) unsafe extern "C" fn host_fn_signal_get(
     ctx_handle: KSBHHostCtxHandle,
     kind: KSBHHostSignalKind,
@@ -99,112 +67,155 @@ pub(crate) unsafe extern "C" fn host_fn_signal_get(
     if out.is_null() {
         return KSBHHostFnReturn::BadArgument;
     }
-
-    if resolve_active_call(ctx_handle).is_err() {
-        return KSBHHostFnReturn::NotFound;
-    }
-
-    let signal = crate::metrics::runtime_signals::RUNTIME_SIGNALS.get(kind);
-
+    let active_call = resolve_call(ctx_handle);
+    let signal = active_call.signals.get(kind);
     unsafe {
         *out = signal;
     }
-
     KSBHHostFnReturn::Success
 }
 
-pub(crate) fn host_fn_session_get(
+pub(crate) unsafe extern "C" fn host_fn_storage_get(
     ctx_handle: KSBHHostCtxHandle,
+    scope: KSBHStorageScope,
+    module_name: KSBHBytes,
     key: KSBHBytes,
-    keyspace: Keyspace,
-    out_ptr: *mut KSBHBytes,
+    out: *mut KSBHBytes,
 ) -> KSBHHostFnReturn {
-    if out_ptr.is_null() {
+    if out.is_null() {
         return KSBHHostFnReturn::BadArgument;
     }
-
-    let active_call = match resolve_active_call(ctx_handle) {
-        Ok(call) => call,
-        Err(ret) => return ret,
+    let active_call = resolve_call(ctx_handle);
+    let key_str = match ::std::str::from_utf8(key.as_slice()) {
+        Ok(s) => s,
+        Err(_) => return KSBHHostFnReturn::BadArgument,
     };
 
-    let key_bytes = key.as_slice();
-    let Ok(data_key) = ::std::str::from_utf8(key_bytes) else {
-        return KSBHHostFnReturn::BadArgument;
+    let data: Option<crate::KsbhVec<u8>> = match scope {
+        KSBHStorageScope::ModuleSession => {
+            let mod_name = match ::std::str::from_utf8(module_name.as_slice()) {
+                Ok(s) => s,
+                Err(_) => return KSBHHostFnReturn::BadArgument,
+            };
+            active_call
+                .session_store
+                .get(mod_name, active_call.session_id, key_str)
+        }
+        KSBHStorageScope::SharedSession => {
+            active_call
+                .session_store
+                .get("__ksbh_shared__", active_call.session_id, key_str)
+        }
+        KSBHStorageScope::Global => active_call.global_store.get(key_str),
     };
 
-    let session_key = active_call.session_key(data_key, keyspace);
-    let data = tokio::task::block_in_place(|| {
-        active_call.session_store.get_hot_or_cold_sync(&session_key)
-    });
     let Some(data) = data else {
         return KSBHHostFnReturn::NotFound;
     };
 
-    let data_vec = data;
-    let bytes = KSBHBytes {
-        ptr: data_vec.as_ptr(),
-        len: data_vec.len(),
-    };
-    active_call.track_session_buffer(bytes.ptr, data_vec);
+    if data.len() > MAX_STORAGE_DATA_SIZE {
+        return KSBHHostFnReturn::HostFailure;
+    }
 
     unsafe {
-        *out_ptr = bytes;
+        let needed = data.len();
+        let out_buf = &mut *out;
+        if out_buf.len < needed {
+            out_buf.len = needed;
+            return KSBHHostFnReturn::HostFailure;
+        }
+        ::std::ptr::copy_nonoverlapping(data.as_ptr(), out_buf.ptr as *mut u8, needed);
+        out_buf.len = needed;
     }
 
     KSBHHostFnReturn::Success
 }
 
-pub(crate) fn host_fn_session_set(
+pub(crate) unsafe extern "C" fn host_fn_storage_set(
     ctx_handle: KSBHHostCtxHandle,
+    scope: KSBHStorageScope,
+    module_name: KSBHBytes,
     key: KSBHBytes,
     value: KSBHBytes,
     ttl: u64,
-    keyspace: Keyspace,
 ) -> KSBHHostFnReturn {
-    let active_call = match resolve_active_call(ctx_handle) {
-        Ok(call) => call,
-        Err(ret) => return ret,
+    let active_call = resolve_call(ctx_handle);
+    let key_str = match ::std::str::from_utf8(key.as_slice()) {
+        Ok(s) => s,
+        Err(_) => return KSBHHostFnReturn::BadArgument,
     };
+    let value_bytes = value.as_slice().to_vec();
 
-    let key_bytes = key.as_slice();
-    let value_bytes = value.as_slice();
-    if value_bytes.len() > MAX_SESSION_DATA_SIZE {
+    if value_bytes.len() > MAX_STORAGE_DATA_SIZE {
         return KSBHHostFnReturn::BadArgument;
     }
 
-    let Ok(data_key) = ::std::str::from_utf8(key_bytes) else {
-        return KSBHHostFnReturn::BadArgument;
-    };
+    let ttl_opt = if ttl == 0 { None } else { Some(ttl) };
 
-    let session_key = active_call.session_key(data_key, keyspace);
-    let data_vec = value_bytes.to_vec();
-
-    // Write to hot cache synchronously (in-memory, fast)
-    if ttl == 0 {
-        let _ = active_call.session_store.set_sync(session_key.clone(), data_vec.clone());
-    } else {
-        let _ = active_call.session_store.set_with_ttl_sync(session_key.clone(), data_vec.clone(), ttl);
-    }
-
-    // Fire-and-forget Redis write — no blocking, returns immediately
-    let store = active_call.session_store.clone();
-    let redis_ttl = ttl;
-    tokio::spawn(async move {
-        if let Some(storage) = store.storage() {
-            if let Ok(mut conn) = storage.get_redis_async() {
-                let key_bytes = match rmp_serde::to_vec(&session_key) { Ok(k) => k, Err(_) => return };
-                let encoded = match rmp_serde::to_vec(&data_vec) { Ok(v) => v, Err(_) => return };
-                let ttl_secs = if redis_ttl == 0 { 86400 } else { redis_ttl };
-                let _ = redis::cmd("SETEX")
-                    .arg(&key_bytes)
-                    .arg(ttl_secs)
-                    .arg(&encoded)
-                    .query_async::<()>(&mut conn)
-                    .await;
-            }
+    match scope {
+        KSBHStorageScope::ModuleSession => {
+            let mod_name = match ::std::str::from_utf8(module_name.as_slice()) {
+                Ok(s) => s,
+                Err(_) => return KSBHHostFnReturn::BadArgument,
+            };
+            active_call.session_store.set(
+                mod_name,
+                active_call.session_id,
+                key_str,
+                value_bytes.into(),
+                ttl_opt,
+            );
         }
-    });
+        KSBHStorageScope::SharedSession => {
+            active_call.session_store.set(
+                "__ksbh_shared__",
+                active_call.session_id,
+                key_str,
+                value_bytes.into(),
+                ttl_opt,
+            );
+        }
+        KSBHStorageScope::Global => {
+            active_call
+                .global_store
+                .set(key_str, value_bytes.into(), ttl_opt);
+        }
+    }
+
+    KSBHHostFnReturn::Success
+}
+
+pub(crate) unsafe extern "C" fn host_fn_storage_delete(
+    ctx_handle: KSBHHostCtxHandle,
+    scope: KSBHStorageScope,
+    module_name: KSBHBytes,
+    key: KSBHBytes,
+) -> KSBHHostFnReturn {
+    let active_call = resolve_call(ctx_handle);
+    let key_str = match ::std::str::from_utf8(key.as_slice()) {
+        Ok(s) => s,
+        Err(_) => return KSBHHostFnReturn::BadArgument,
+    };
+
+    match scope {
+        KSBHStorageScope::ModuleSession => {
+            let mod_name = match ::std::str::from_utf8(module_name.as_slice()) {
+                Ok(s) => s,
+                Err(_) => return KSBHHostFnReturn::BadArgument,
+            };
+            active_call
+                .session_store
+                .delete(mod_name, active_call.session_id, key_str);
+        }
+        KSBHStorageScope::SharedSession => {
+            active_call
+                .session_store
+                .delete("__ksbh_shared__", active_call.session_id, key_str);
+        }
+        KSBHStorageScope::Global => {
+            active_call.global_store.delete(key_str);
+        }
+    }
 
     KSBHHostFnReturn::Success
 }
@@ -213,38 +224,4 @@ pub(crate) fn bytes_to_string(value: &[u8]) -> KSBHString {
     KSBHString {
         inner: KSBHBytes::from_slice(value),
     }
-}
-
-pub(crate) unsafe extern "C" fn host_fn_session_get_per_module(
-    ctx_handle: KSBHHostCtxHandle,
-    key: KSBHBytes,
-    out_ptr: *mut KSBHBytes,
-) -> KSBHHostFnReturn {
-    host_fn_session_get(ctx_handle, key, Keyspace::PerModule, out_ptr)
-}
-
-pub(crate) unsafe extern "C" fn host_fn_session_set_per_module(
-    ctx_handle: KSBHHostCtxHandle,
-    key: KSBHBytes,
-    value: KSBHBytes,
-    ttl: u64,
-) -> KSBHHostFnReturn {
-    host_fn_session_set(ctx_handle, key, value, ttl, Keyspace::PerModule)
-}
-
-pub(crate) unsafe extern "C" fn host_fn_session_get_shared(
-    ctx_handle: KSBHHostCtxHandle,
-    key: KSBHBytes,
-    out_ptr: *mut KSBHBytes,
-) -> KSBHHostFnReturn {
-    host_fn_session_get(ctx_handle, key, Keyspace::Shared, out_ptr)
-}
-
-pub(crate) unsafe extern "C" fn host_fn_session_set_shared(
-    ctx_handle: KSBHHostCtxHandle,
-    key: KSBHBytes,
-    value: KSBHBytes,
-    ttl: u64,
-) -> KSBHHostFnReturn {
-    host_fn_session_set(ctx_handle, key, value, ttl, Keyspace::Shared)
 }

@@ -4,7 +4,7 @@ pub struct FileConfigModules {
     pub global: bool,
     pub name: String,
     pub weight: i32,
-    pub r#type: ksbh_core::modules::ModuleConfigurationType,
+    pub r#type: String,
     #[serde(default)]
     pub requires_body: bool,
     #[serde(default)]

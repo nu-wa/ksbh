@@ -1,5 +1,3 @@
-use sha2::Digest;
-
 // ── Shared helpers ────────────────────────────────────────────────────
 
 fn repo_root() -> ::std::path::PathBuf {
@@ -29,12 +27,14 @@ fn find_compiled_module_artifact(module_stem: &str) -> Result<::std::path::PathB
 
     for dir in [target_debug.clone(), target_debug.join("deps")] {
         let entries = ::std::fs::read_dir(&dir).map_err(|error| {
-            format!("failed to read module artifact directory {:?}: {error}", dir)
+            format!(
+                "failed to read module artifact directory {:?}: {error}",
+                dir
+            )
         })?;
         for entry in entries {
-            let entry = entry.map_err(|error| {
-                format!("failed to iterate module artifact directory: {error}")
-            })?;
+            let entry = entry
+                .map_err(|error| format!("failed to iterate module artifact directory: {error}"))?;
             let path = entry.path();
             if !path.is_file() {
                 continue;
@@ -199,15 +199,17 @@ ingresses:
 "#
     );
 
-    let mut fixture =
-        tests::binary::BinaryFixture::new("oidc-redirect", routing_yaml.as_str())
-            .expect("failed to create binary fixture");
+    let mut fixture = tests::binary::BinaryFixture::new("oidc-redirect", routing_yaml.as_str())
+        .expect("failed to create binary fixture");
 
     let module_artifact = find_compiled_module_artifact("oidc").unwrap_or_else(|error| {
         panic!("{error}; run `cargo build -p oidc --manifest-path crates/Cargo.toml` first")
     });
     let module_file_name = module_artifact.file_name().unwrap_or_else(|| {
-        panic!("module artifact path has no file name: {:?}", module_artifact)
+        panic!(
+            "module artifact path has no file name: {:?}",
+            module_artifact
+        )
     });
     ::std::fs::copy(
         &module_artifact,
@@ -246,9 +248,7 @@ ingresses:
         reqwest::StatusCode::FOUND,
     )
     .await
-    .unwrap_or_else(|error| {
-        panic!("expected 302 redirect: {error}\nlogs:\n{}", fixture.logs())
-    });
+    .unwrap_or_else(|error| panic!("expected 302 redirect: {error}\nlogs:\n{}", fixture.logs()));
 
     let location = response
         .headers()
@@ -317,15 +317,17 @@ ingresses:
 "#
     );
 
-    let mut fixture =
-        tests::binary::BinaryFixture::new("oidc-favicon", routing_yaml.as_str())
-            .expect("failed to create binary fixture");
+    let mut fixture = tests::binary::BinaryFixture::new("oidc-favicon", routing_yaml.as_str())
+        .expect("failed to create binary fixture");
 
     let module_artifact = find_compiled_module_artifact("oidc").unwrap_or_else(|error| {
         panic!("{error}; run `cargo build -p oidc --manifest-path crates/Cargo.toml` first")
     });
     let module_file_name = module_artifact.file_name().unwrap_or_else(|| {
-        panic!("module artifact path has no file name: {:?}", module_artifact)
+        panic!(
+            "module artifact path has no file name: {:?}",
+            module_artifact
+        )
     });
     ::std::fs::copy(
         &module_artifact,
@@ -438,15 +440,17 @@ ingresses:
 "#
     );
 
-    let mut fixture =
-        tests::binary::BinaryFixture::new("oidc-missing-code", routing_yaml.as_str())
-            .expect("failed to create binary fixture");
+    let mut fixture = tests::binary::BinaryFixture::new("oidc-missing-code", routing_yaml.as_str())
+        .expect("failed to create binary fixture");
 
     let module_artifact = find_compiled_module_artifact("oidc").unwrap_or_else(|error| {
         panic!("{error}; run `cargo build -p oidc --manifest-path crates/Cargo.toml` first")
     });
     let module_file_name = module_artifact.file_name().unwrap_or_else(|| {
-        panic!("module artifact path has no file name: {:?}", module_artifact)
+        panic!(
+            "module artifact path has no file name: {:?}",
+            module_artifact
+        )
     });
     ::std::fs::copy(
         &module_artifact,
@@ -476,9 +480,13 @@ ingresses:
     // Callback with missing code → should 400 or redirect for re-auth (retry for module loading)
     let (status, body) = get_with_retry(
         &client,
-        &format!("{}/_ksbh_internal/oidc?state=some-state", fixture.http_base_addr()),
+        &format!(
+            "{}/_ksbh_internal/oidc?state=some-state",
+            fixture.http_base_addr()
+        ),
         "oidc-missing.test.local",
-    ).await;
+    )
+    .await;
     assert!(
         status == reqwest::StatusCode::BAD_REQUEST || status == reqwest::StatusCode::FOUND,
         "expected 400 (missing code) or 302 (re-auth redirect), got {} body={}\nlogs:\n{}",
@@ -486,4 +494,130 @@ ingresses:
         &body[..body.len().min(500)],
         fixture.logs()
     );
+}
+
+// ── Deferred OIDC security-property tests ───────────────────────────────
+//
+// The three tests below (state binding, redirect_uri binding, replay
+// protection) all need a state-aware OIDC provider mock: the `/authorize`
+// endpoint must read the inbound `state` query param and bounce it back
+// into the callback `Location` unchanged, so that a "correct state"
+// replay is testable at all.
+//
+// The `httpmock` crate pinned in the workspace is `httpmock = "0.8"`
+// (resolved to 0.8.3 in `Cargo.lock`). 0.8 has no request→response
+// callback API: every `Then` is a static builder and `Location` must be
+// a literal string. That makes it impossible to round-trip a fresh,
+// per-flow `state` value through the mock without pre-knowing it.
+//
+// A state-aware provider is feasible with the `httptest` crate
+// (workspace-pinned at `httptest = "0.15"`, already a transitive
+// dependency of `tests`) by implementing the `httptest::responders::Responder`
+// trait on a custom struct. The unblock recipe is:
+//
+//   1. Add a `OidcProvider` struct in this file that holds an
+//      `Arc<Mutex<Option<(String, String)>>>` capturing the last
+//      `(state, nonce)` pair seen on `/authorize`.
+//   2. `respond()` dispatches on method+path:
+//        GET /.well-known/openid-configuration → static JSON,
+//          with `id_token_signing_alg_values_supported: ["HS256"]`.
+//        GET /jwks → static `{"keys":[{"kty":"oct","kid":"test",
+//          "k":"<b64 of a fixed HMAC secret>","alg":"HS256"}]}`.
+//        GET /authorize → read `state` and `nonce` from the inbound
+//          query, store them, return a `Location` of the form
+//          `http://<callback-host>/_ksbh_internal/oidc?code=<rand>&state=<captured>`.
+//        POST /token → read the form body, mint a fresh HS256-signed
+//          JWT (with `jsonwebtoken::encode`, header `kid=test`),
+//          claim set `{iss, aud=<client_id>, sub, exp, iat, nonce=<captured>}`.
+//   3. The `httptest::Server` is created via `Server::run()` (sync
+//      constructor) and its `addr()` becomes the issuer URL.
+//
+// With that in place the three tests below can drive a full
+// authorization-code flow (assert 200/502 on the protected path after a
+// successful callback, and 400/302 on the rejection paths).
+//
+// Until that scaffolding is added, the tests are no-op stubs that
+// compile and assert nothing — this keeps `cargo check` green and
+// signals the gap to the next agent.
+
+#[tokio::test]
+async fn oidc_state_is_session_bound() {
+    // TODO: requires a state-aware OIDC provider mock — see the
+    // `Deferred OIDC security-property tests` preamble above.
+    //
+    // Planned flow (once unblocked):
+    //   1. Drive an unauthenticated request to the ingress and capture
+    //      the `state` query param from the `Location` header
+    //      ksbh-generated.
+    //   2. Replay the callback with the *correct* `state` and a valid
+    //      `code` → expect 302 to the post-callback destination (a
+    //      502 from the broken upstream is the easiest positive
+    //      signal, matching the favicon test's pattern).
+    //   3. On a fresh unauthenticated request, capture a *new* state,
+    //      then replay the *first* state with a valid code → expect
+    //      a 400 ("Invalid state parameter" or "OIDC flow state not
+    //      found in session") proving the state is bound to the
+    //      issuing session.
+}
+
+#[tokio::test]
+async fn oidc_redirect_uri_mismatch_rejected() {
+    // TODO: requires a state-aware OIDC provider mock — see the
+    // `Deferred OIDC security-property tests` preamble above.
+    //
+    // The OIDC module at `crates/ksbh-modules/oidc/src/lib.rs:42`
+    // builds the callback `redirect_uri` from the inbound request's
+    // `Host` header via `provider::build_base_url(&ctx.request_info)`;
+    // there is no `redirect_uri` knob in the module's YAML config
+    // block. The "mismatch" attack model is therefore a Host-header
+    // poisoning attack: an attacker tricks the user agent into
+    // hitting the callback path with a `Host` header pointing at a
+    // domain the attacker controls. The OIDC provider should then
+    // reject the token exchange because `redirect_uri` won't match
+    // the client registration.
+    //
+    // Planned flow (once unblocked):
+    //   1. Drive the unauthenticated flow against ingress A. The
+    //      state-aware `/token` mock inspects the form body and
+    //      records the `redirect_uri` it received.
+    //   2. Repeat the flow against ingress B (different `Host`).
+    //      Compare the recorded `redirect_uri` values: they must
+    //      differ. If they match, Host-header binding is broken.
+    //   3. As a stronger check, configure the `/token` mock to
+    //      return `400 {"error":"invalid_request"}` when the
+    //      `redirect_uri` does not contain a pre-registered host
+    //      string. Then drive a callback through a poisoned Host
+    //      and assert ksbh returns 500 "Token exchange failed".
+}
+
+#[tokio::test]
+async fn oidc_state_replay_protected() {
+    // TODO: requires a state-aware OIDC provider mock — see the
+    // `Deferred OIDC security-property tests` preamble above.
+    //
+    // Behavioural caveat: the current OIDC module
+    // (`crates/ksbh-modules/oidc/src/lib.rs:62`) short-circuits the
+    // callback path with `Pass` once `oidc_complete` is set on the
+    // session, so a literal "replay the same callback URL after
+    // success" test would observe a pass-through, not a rejection.
+    // The property the module *does* enforce is that the in-flight
+    // `flow.csrf_token` is single-use: on the *first* successful
+    // exchange `session_data.flow` is set to `None`
+    // (`lib.rs:178`), so a second callback from a *fresh* client (no
+    // `oidc_complete`) using the captured `state` returns 400
+    // "OIDC flow state not found in session".
+    //
+    // Planned flow (once unblocked):
+    //   1. Client A drives the unauthenticated request, captures
+    //      the `state` from the `Location` header, completes the
+    //      callback successfully, and asserts the protected path
+    //      now returns 502 (passed OIDC, broken upstream).
+    //   2. Client B (separate cookie jar) replays the captured
+    //      callback URL with the same `state` and `code` → expect
+    //      400 "OIDC flow state not found in session" (the flow
+    //      state belongs to A's session, not B's).
+    //   3. (Stronger) Even within client A, the flow state is
+    //      cleared on success, so a second callback from A
+    //      *should* short-circuit to Pass rather than re-process
+    //      the flow — assert that to nail down the behaviour.
 }

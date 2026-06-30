@@ -1,99 +1,87 @@
-use std::{
-    net::IpAddr,
-    sync::Arc,
+use std::sync::Arc;
+
+use ksbh_types::{KsbhHeapStr, KsbhMap, KsbhPathBuf, KsbhVec};
+
+use crate::storage::{
+    reputation_store::ReputationStore,
+    session_store::{GlobalStore, SessionStore},
 };
 
 use ksbh_modules_abi::{
     convert::build_kv_entries,
     prelude::{
-        KSBHBytes, KSBHModuleDecision, KSBHSliceKVStrings, KSBHString,
-        ModuleContext, ModuleResponse, RequestInfo,
+        KSBHBytes, KSBHModuleDecision, KSBHSliceKVStrings, KSBHString, ModuleContext,
+        ModuleResponse, RequestInfo,
     },
     types::{KSBHHostCtxHandle, KSBHKVString, SessionID},
 };
 
-use super::{ModuleCallInput, ModuleCallOutcome};
-use super::active_call::{ACTIVE_CALLS, ActiveCallGuard, ActiveModuleCall};
+use super::active_call::ActiveModuleCall;
 use super::host_functions::{
-    bytes_to_string, host_fn_free_bytes, host_fn_log, host_fn_reputation_get_score,
-    host_fn_reputation_good_boy, host_fn_session_get_per_module, host_fn_session_get_shared,
-    host_fn_session_set_per_module, host_fn_session_set_shared,
-    host_fn_signal_get,
+    bytes_to_string, host_fn_log, host_fn_reputation_get_score, host_fn_reputation_good_boy,
+    host_fn_signal_get, host_fn_storage_delete, host_fn_storage_get, host_fn_storage_set,
 };
+use super::{HeaderModifications, ModuleCallInput, ModuleCallOutcome};
 
-/// Errors that can occur when interacting with module host.
 #[derive(Debug, thiserror::Error)]
 pub enum ModuleHostError {
-    /// Requested module is not loaded
     #[error("module not found")]
     ModuleNotFound,
-    /// Module returned an error
     #[error("{0}")]
     ModuleError(String),
-    /// Internal host error
     #[error("{0}")]
     InternalError(String),
 }
 
-/// Hosts loaded modules and dispatches requests to them.
 pub struct ModuleHost {
-    modules: scc::HashMap<
-        crate::modules::ModuleConfigurationType,
-        super::module_instance::ModuleInstance,
-    >,
-    /// Reverse index: file path → module type, used for delete events
-    pub module_paths: scc::HashMap<std::path::PathBuf, crate::modules::ModuleConfigurationType>,
-    store: ::std::sync::Arc<
-        crate::storage::redis_hashmap::RedisHashMap<
-            crate::storage::module_session_key::ModuleSessionKey,
-            Vec<u8>,
-        >,
-    >,
+    modules: KsbhMap<KsbhHeapStr, super::module_instance::ModuleInstance>,
+    pub module_paths: KsbhMap<KsbhPathBuf, KsbhHeapStr>,
+    session_store: SessionStore,
+    global_store: GlobalStore,
+    reputation_store: ReputationStore,
+    signals: crate::KsbhArc<dyn crate::metrics::runtime_signals::RuntimeSignalReader>,
 }
 
 impl ModuleHost {
     pub fn new(
-        store: ::std::sync::Arc<
+        store: crate::KsbhArc<
             crate::storage::redis_hashmap::RedisHashMap<
                 crate::storage::module_session_key::ModuleSessionKey,
-                Vec<u8>,
+                crate::KsbhVec<u8>,
             >,
         >,
+        signals: crate::KsbhArc<dyn crate::metrics::runtime_signals::RuntimeSignalReader>,
     ) -> Self {
         Self {
-            modules: scc::HashMap::new(),
-            module_paths: scc::HashMap::new(),
-            store,
+            modules: KsbhMap::new(),
+            module_paths: KsbhMap::new(),
+            session_store: SessionStore::new(store.clone()),
+            global_store: GlobalStore::new(store.clone()),
+            reputation_store: ReputationStore::new(store),
+            signals,
         }
-    }
-
-    pub fn session_store(
-        &self,
-    ) -> &::std::sync::Arc<
-        crate::storage::redis_hashmap::RedisHashMap<
-            crate::storage::module_session_key::ModuleSessionKey,
-            Vec<u8>,
-        >,
-    > {
-        &self.store
     }
 
     pub fn reputation_observe(
         &self,
         reputation_key: [u8; 32],
-        client_ip: Option<IpAddr>,
+        client_ip: Option<std::net::IpAddr>,
         delta: u64,
     ) {
-        self.store
-            .reputation_observe(reputation_key, client_ip, delta);
+        self.reputation_store
+            .observe(reputation_key, client_ip, delta);
     }
 
-    pub fn reputation_good_boy(&self, reputation_key: [u8; 32], client_ip: Option<IpAddr>) {
-        self.store.reputation_good_boy(reputation_key, client_ip);
+    pub fn reputation_good_boy(&self, reputation_key: [u8; 32]) {
+        self.reputation_store.good_boy(reputation_key);
     }
 
-    pub fn reputation_get_score(&self, reputation_key: [u8; 32], client_ip: Option<IpAddr>) -> u64 {
-        self.store.reputation_get_score(reputation_key, client_ip)
+    pub fn reputation_get_score(
+        &self,
+        reputation_key: [u8; 32],
+        client_ip: Option<std::net::IpAddr>,
+    ) -> u64 {
+        self.reputation_store.get_score(reputation_key, client_ip)
     }
 }
 
@@ -101,67 +89,78 @@ impl ModuleHost {
     pub fn load_module<P: AsRef<::std::path::Path>>(
         &self,
         path: P,
-    ) -> Result<(), super::error::AbiError> {
+    ) -> Result<(), super::module_instance::ModuleInstanceError> {
         let module_instance = super::module_instance::ModuleInstance::load(&path)?;
         let mod_type = module_instance.mod_type.clone();
         let path_buf = path.as_ref().to_path_buf();
 
-        let old = self.modules.upsert_sync(mod_type.clone(), module_instance);
+        let old = self
+            .modules
+            .insert(mod_type.clone().into(), module_instance);
 
         if let Some(old_instance) = old {
             tracing::info!(
-                "Reloaded module type {:?} (old: {}, new: {})",
+                "Reloaded module type {:?} (old: {:?}, new: {})",
                 mod_type,
                 old_instance.file_name,
                 path_buf.display(),
             );
         } else {
-            tracing::info!("Loaded module type {:?} from {}", mod_type, path_buf.display());
+            tracing::info!(
+                "Loaded module type {:?} from {}",
+                mod_type,
+                path_buf.display()
+            );
         }
 
-        self.module_paths.upsert_sync(path_buf, mod_type);
+        self.module_paths.insert(path_buf.into(), mod_type.into());
 
         Ok(())
     }
 
-    pub fn unload_module(
-        &self,
-        mod_type: &crate::modules::ModuleConfigurationType,
-    ) {
-        if let Some((_, instance)) = self.modules.remove_sync(mod_type) {
-            tracing::info!("Unloaded module type {:?} (was: {})", mod_type, instance.file_name);
+    pub fn unload_module(&self, mod_type: &KsbhHeapStr) {
+        if let Some((_, instance)) = self.modules.remove(mod_type) {
+            tracing::info!(
+                "Unloaded module type {:?} (was: {:?})",
+                mod_type,
+                instance.file_name
+            );
         }
-        let mut entry = self.module_paths.begin_sync();
-        while let Some(occupied_entry) = entry {
-            if occupied_entry.get() == mod_type {
-                self.module_paths.remove_sync(occupied_entry.key());
+        for entry in self.module_paths.iter() {
+            if entry.value() == mod_type {
+                self.module_paths.remove(entry.key());
             }
-            entry = occupied_entry.next_sync();
         }
     }
 
-    pub fn module_type_for_path(&self, path: &std::path::Path) -> Option<crate::modules::ModuleConfigurationType> {
-        self.module_paths.get_sync(path).map(|entry| entry.get().clone())
+    pub fn module_type_for_path(&self, path: &std::path::Path) -> Option<KsbhHeapStr> {
+        let path_key = KsbhPathBuf::from(path.to_path_buf());
+        self.module_paths
+            .get(&path_key)
+            .map(|entry| entry.value().clone())
     }
 
     pub fn call_module(
         &self,
         input: ModuleCallInput<'_>,
     ) -> Result<ModuleCallOutcome, ModuleHostError> {
-        let module = match self.modules.get_sync(&input.module_type) {
+        let module_type_key = KsbhHeapStr::from(input.module_type.as_str());
+        let module = match self.modules.get(&module_type_key) {
             Some(module) => module,
             None => return Err(ModuleHostError::ModuleNotFound),
         };
+        let module = module.value();
 
         let active_call = Arc::new(ActiveModuleCall::new(
             input.module_name.to_owned(),
-            *input.observed.session_id.as_bytes(),
+            input.observed.session_id,
             input.observed.client.reputation_key,
             Some(input.observed.client.ip),
-            self.store.clone(),
+            self.session_store.clone(),
+            self.global_store.clone(),
+            self.signals.clone(),
         ));
-        let ctx_handle = ACTIVE_CALLS.insert(active_call);
-        let mut active_call_guard = ActiveCallGuard::new(ctx_handle);
+        let ctx_handle = Arc::as_ptr(&active_call) as *mut std::ffi::c_void;
 
         let query_params = build_kv_entries(
             input
@@ -170,13 +169,13 @@ impl ModuleHost {
                 .query
                 .params
                 .iter()
-                .map(|(key, value)| (key.as_str(), value.as_str())),
+                .map(|(k, v)| (k.as_ref(), v.as_ref())),
         );
         let request_info = RequestInfo {
-            uri: KSBHString::from_str(input.observed.http_request.uri.as_str()),
-            host: KSBHString::from_str(input.observed.http_request.host.as_str()),
+            uri: KSBHString::from_str(input.observed.http_request.uri.as_ref()),
+            host: KSBHString::from_str(input.observed.http_request.host.as_ref()),
             method: KSBHString::from_str(input.observed.http_request.method.as_str()),
-            path: KSBHString::from_str(input.observed.http_request.query.path.as_str()),
+            path: KSBHString::from_str(input.observed.http_request.query.path.as_ref()),
             query_params: KSBHSliceKVStrings {
                 ptr: query_params.as_ptr(),
                 len: query_params.len(),
@@ -186,12 +185,6 @@ impl ModuleHost {
             is_ws_handshake: input.observed.is_websocket_handshake as u8,
         };
 
-        let config_entries = build_kv_entries(
-            input
-                .config
-                .iter()
-                .map(|(key, value)| (key.as_str(), value.as_str())),
-        );
         let header_entries = build_header_entries(input.headers);
         let body = input.body.map_or(
             KSBHBytes {
@@ -214,10 +207,8 @@ impl ModuleHost {
 
         let mut ctx = ModuleContext {
             host_ctx: KSBHHostCtxHandle { inner: ctx_handle },
-            config: KSBHSliceKVStrings {
-                ptr: config_entries.as_ptr(),
-                len: config_entries.len(),
-            },
+            config_ptr: input.config_blob.as_ptr(),
+            config_len: input.config_blob.len(),
             headers: KSBHSliceKVStrings {
                 ptr: header_entries.as_ptr(),
                 len: header_entries.len(),
@@ -230,15 +221,18 @@ impl ModuleHost {
             session_id: SessionID {
                 inner: *input.observed.session_id.as_bytes(),
             },
+            response_status: 0,
+            response_headers: KSBHSliceKVStrings {
+                ptr: std::ptr::null(),
+                len: 0,
+            },
             h_log_fn: host_fn_log,
-            h_free_bytes: host_fn_free_bytes,
             h_reputation_good_boy_fn: host_fn_reputation_good_boy,
             h_reputation_get_score_fn: host_fn_reputation_get_score,
             h_signal_get_fn: host_fn_signal_get,
-            h_session_get_fn: host_fn_session_get_per_module,
-            h_session_set_fn: host_fn_session_set_per_module,
-            h_session_shared_get_fn: host_fn_session_get_shared,
-            h_session_shared_set_fn: host_fn_session_set_shared,
+            h_storage_get_fn: host_fn_storage_get,
+            h_storage_set_fn: host_fn_storage_set,
+            h_storage_delete_fn: host_fn_storage_delete,
         };
 
         let response = module.call_request_filter(input.stage, &mut ctx);
@@ -255,13 +249,13 @@ impl ModuleHost {
             parsed
         };
 
-        active_call_guard.finish();
+        drop(active_call);
 
         parsed
     }
 }
 
-fn build_header_entries(headers: &http::HeaderMap) -> Vec<KSBHKVString> {
+fn build_header_entries(headers: &http::HeaderMap) -> crate::KsbhVec<KSBHKVString> {
     headers
         .iter()
         .map(|(name, value)| KSBHKVString {
@@ -299,6 +293,7 @@ fn parse_module_response(
 
     match response.decision {
         KSBHModuleDecision::Pass => Ok(ModuleCallOutcome::Pass),
+
         KSBHModuleDecision::Stop => {
             let status = http::StatusCode::from_u16(response.status_code).map_err(|error| {
                 ModuleHostError::InternalError(format!(
@@ -306,18 +301,16 @@ fn parse_module_response(
                     response.status_code, error
                 ))
             })?;
-
             let mut http_response = http::Response::builder().status(status);
             for entry in response_headers(response)? {
                 http_response = http_response.header(entry.0, entry.1);
             }
-
             let response = http_response
                 .body(body)
                 .map_err(|error| ModuleHostError::InternalError(error.to_string()))?;
-
             Ok(ModuleCallOutcome::Stop(response))
         }
+
         KSBHModuleDecision::Error => {
             let message = if body.is_empty() {
                 format!("module {module_name} returned an error")
@@ -326,66 +319,105 @@ fn parse_module_response(
             };
             Ok(ModuleCallOutcome::Error(message))
         }
+
+        KSBHModuleDecision::PassModified => {
+            let set = response_headers(response)?;
+            let remove =
+                if response.removed_headers.ptr.is_null() || response.removed_headers.len == 0 {
+                    KsbhVec::new()
+                } else {
+                    let removed = unsafe {
+                        ::std::slice::from_raw_parts(
+                            response.removed_headers.ptr,
+                            response.removed_headers.len,
+                        )
+                    };
+                    removed
+                        .iter()
+                        .filter_map(|h| http::HeaderName::from_bytes(h.inner.as_slice()).ok())
+                        .collect()
+                };
+            let mod_body =
+                if response.modified_body.len > 0 && !response.modified_body.ptr.is_null() {
+                    Some(unsafe {
+                        bytes::Bytes::copy_from_slice(::std::slice::from_raw_parts(
+                            response.modified_body.ptr,
+                            response.modified_body.len,
+                        ))
+                    })
+                } else {
+                    None
+                };
+            Ok(ModuleCallOutcome::PassModified(HeaderModifications {
+                set,
+                remove,
+                body: mod_body,
+            }))
+        }
     }
 }
 
 fn response_headers(
     response: &ModuleResponse,
-) -> Result<Vec<(http::header::HeaderName, http::HeaderValue)>, ModuleHostError> {
+) -> Result<crate::KsbhVec<(http::HeaderName, http::HeaderValue)>, ModuleHostError> {
     if response.headers.ptr.is_null() || response.headers.len == 0 {
-        return Ok(Vec::new());
+        return Ok(KsbhVec::new());
     }
-
     let headers =
         unsafe { ::std::slice::from_raw_parts(response.headers.ptr, response.headers.len) };
-
-    let mut out = Vec::with_capacity(headers.len());
+    let mut out = KsbhVec::with_capacity(headers.len());
     for header in headers {
-        let Ok(name) = http::header::HeaderName::from_bytes(header.key.inner.as_slice())
-        else {
+        let Ok(name) = http::HeaderName::from_bytes(header.key.inner.as_slice()) else {
             continue;
         };
-        let Ok(value) = http::HeaderValue::from_bytes(header.value.inner.as_slice())
-        else {
+        let Ok(value) = http::HeaderValue::from_bytes(header.value.inner.as_slice()) else {
             continue;
         };
-
         out.push((name, value));
     }
-
     Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::modules::runtime::active_call::{ACTIVE_CALLS, ActiveCallGuard, ActiveModuleCall};
     use crate::modules::runtime::host_functions::{
         host_fn_reputation_get_score, host_fn_reputation_good_boy, host_fn_signal_get,
     };
     use ksbh_modules_abi::functions::KSBHHostSignalKind;
     use ksbh_modules_abi::prelude::KSBHHostFnReturn;
 
-    #[test]
-    fn reputation_callbacks_use_active_call_identity_and_ip_buckets() {
-        let store = ::std::sync::Arc::new(crate::storage::redis_hashmap::RedisHashMap::new(
+    fn make_stores() -> (SessionStore, GlobalStore) {
+        let map = crate::KsbhArc::new(crate::storage::redis_hashmap::RedisHashMap::new(
             None, None, None,
         ));
+        let sessions = SessionStore::new(map.clone());
+        let globals = GlobalStore::new(map);
+        (sessions, globals)
+    }
+
+    fn make_signals() -> Arc<dyn crate::metrics::runtime_signals::RuntimeSignalReader> {
+        Arc::new(crate::metrics::runtime_signals::RuntimeSignals::new())
+    }
+
+    #[test]
+    fn reputation_callbacks_use_active_call_identity_and_ip_buckets() {
+        let (sessions, globals) = make_stores();
+        let signals = make_signals();
         let reputation_key = [11u8; 32];
-        let client_ip = Some(::std::net::IpAddr::V4(::std::net::Ipv4Addr::new(
-            192, 0, 2, 12,
-        )));
-        let active_call = ::std::sync::Arc::new(ActiveModuleCall::new(
+        let client_ip = Some(std::net::IpAddr::V4(std::net::Ipv4Addr::new(192, 0, 2, 12)));
+        let repr = ReputationStore::new(sessions.map());
+        let active_call = Arc::new(ActiveModuleCall::new(
             "test-module".to_string(),
-            *uuid::Uuid::nil().as_bytes(),
+            uuid::Uuid::nil(),
             reputation_key,
             client_ip,
-            store.clone(),
+            sessions,
+            globals,
+            crate::KsbhArc::from(signals.clone()),
         ));
-        let ctx_handle = ACTIVE_CALLS.insert(active_call);
-        let mut guard = ActiveCallGuard::new(ctx_handle);
-
-        store.reputation_observe(reputation_key, client_ip, 25);
+        let ctx_handle = Arc::as_ptr(&active_call) as *mut std::ffi::c_void;
+        repr.observe(reputation_key, client_ip, 25);
 
         let mut score = 0u64;
         let result = unsafe {
@@ -394,7 +426,7 @@ mod tests {
         assert_eq!(result, KSBHHostFnReturn::Success);
         assert_eq!(score, 25);
 
-        store.reputation_observe(reputation_key, None, 40);
+        repr.observe(reputation_key, None, 40);
         let result =
             unsafe { host_fn_reputation_good_boy(KSBHHostCtxHandle { inner: ctx_handle }) };
         assert_eq!(result, KSBHHostFnReturn::Success);
@@ -404,36 +436,35 @@ mod tests {
         };
         assert_eq!(result, KSBHHostFnReturn::Success);
         assert_eq!(score, 25);
-
-        guard.finish();
     }
 
     #[test]
     fn signal_callbacks_read_live_runtime_state() {
-        let store = ::std::sync::Arc::new(crate::storage::redis_hashmap::RedisHashMap::new(
-            None, None, None,
-        ));
-        let active_call = ::std::sync::Arc::new(ActiveModuleCall::new(
+        let (store, globals) = make_stores();
+        let signals = make_signals();
+        let active_call = Arc::new(ActiveModuleCall::new(
             "test-module".to_string(),
-            *uuid::Uuid::nil().as_bytes(),
+            uuid::Uuid::nil(),
             [0u8; 32],
             None,
             store.clone(),
+            globals,
+            crate::KsbhArc::from(signals.clone()),
         ));
-        let ctx_handle = ACTIVE_CALLS.insert(active_call);
-        let mut guard = ActiveCallGuard::new(ctx_handle);
+        let ctx_handle = Arc::as_ptr(&active_call) as *mut std::ffi::c_void;
 
-        struct RuntimeSignalGuard;
-        impl Drop for RuntimeSignalGuard {
+        struct RuntimeSignalGuard<'a> {
+            signals: &'a Arc<dyn crate::metrics::runtime_signals::RuntimeSignalReader>,
+        }
+        impl Drop for RuntimeSignalGuard<'_> {
             fn drop(&mut self) {
-                crate::metrics::runtime_signals::RUNTIME_SIGNALS.request_finished();
+                self.signals.request_finished();
             }
         }
 
-        crate::metrics::runtime_signals::RUNTIME_SIGNALS.request_started();
-        let _runtime_signal_guard = RuntimeSignalGuard;
-        crate::metrics::runtime_signals::RUNTIME_SIGNALS
-            .observe_completion(http::StatusCode::INTERNAL_SERVER_ERROR);
+        signals.request_started();
+        let _guard = RuntimeSignalGuard { signals: &signals };
+        signals.observe_completion(http::StatusCode::INTERNAL_SERVER_ERROR);
 
         let mut signal = 0u64;
         let result = unsafe {
@@ -455,7 +486,5 @@ mod tests {
         };
         assert_eq!(result, KSBHHostFnReturn::Success);
         assert_eq!(signal, 10_000);
-
-        guard.finish();
     }
 }

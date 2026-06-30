@@ -9,10 +9,8 @@ pub type HostFnLog = unsafe extern "C" fn(
 pub type HostFnFreeBytes = unsafe extern "C" fn(ctx_handle: KSBHHostCtxHandle, data: KSBHBytes);
 
 /// Populates `mut u64` with the result
-pub type HostFnReputationGetScore = unsafe extern "C" fn(
-    ctx_handle: KSBHHostCtxHandle,
-    *mut u64,
-) -> KSBHHostFnReturn;
+pub type HostFnReputationGetScore =
+    unsafe extern "C" fn(ctx_handle: KSBHHostCtxHandle, *mut u64) -> KSBHHostFnReturn;
 
 pub type HostFnReputationGoodBoy =
     unsafe extern "C" fn(ctx_handle: KSBHHostCtxHandle) -> KSBHHostFnReturn;
@@ -32,30 +30,28 @@ pub type HostFnSignalGet = unsafe extern "C" fn(
     out: *mut u64,
 ) -> KSBHHostFnReturn;
 
-pub type HostFnSessionGet = unsafe extern "C" fn(
+pub type HostFnStorageGet = unsafe extern "C" fn(
     ctx_handle: KSBHHostCtxHandle,
+    scope: KSBHStorageScope,
+    module_name: KSBHBytes,
     key: KSBHBytes,
-    out_ptr: *mut KSBHBytes,
+    out: *mut KSBHBytes,
 ) -> KSBHHostFnReturn;
 
-pub type HostFnSessionSet = unsafe extern "C" fn(
+pub type HostFnStorageSet = unsafe extern "C" fn(
     ctx_handle: KSBHHostCtxHandle,
+    scope: KSBHStorageScope,
+    module_name: KSBHBytes,
     key: KSBHBytes,
     value: KSBHBytes,
     ttl: u64,
 ) -> KSBHHostFnReturn;
 
-pub type HostFnSessionSharedGet = unsafe extern "C" fn(
+pub type HostFnStorageDelete = unsafe extern "C" fn(
     ctx_handle: KSBHHostCtxHandle,
+    scope: KSBHStorageScope,
+    module_name: KSBHBytes,
     key: KSBHBytes,
-    out_ptr: *mut KSBHBytes,
-) -> KSBHHostFnReturn;
-
-pub type HostFnSessionSharedSet = unsafe extern "C" fn(
-    ctx_handle: KSBHHostCtxHandle,
-    key: KSBHBytes,
-    value: KSBHBytes,
-    ttl: u64,
 ) -> KSBHHostFnReturn;
 
 pub type ModuleFnHandleRequest = unsafe extern "C" fn(

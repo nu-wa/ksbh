@@ -14,10 +14,11 @@ async-trait = { workspace = true }
 tracing = { workspace = true }
 futures = { workspace = true }
 hashbrown = { workspace = true }
-scc = { workspace = true }
+dashmap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 pingora = { workspace = true }
+thiserror = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }

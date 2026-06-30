@@ -4,7 +4,7 @@
 //! Compares client's current reputation score against the threshold.
 //! Returns HTTP 429 with `Retry-After` and `X-Score` headers if exceeded.
 
-fn check_rate_limit(
+pub fn check_rate_limit(
     score: Option<u64>,
     threshold: u64,
 ) -> Option<(u64, http::Response<bytes::Bytes>)> {
@@ -45,8 +45,11 @@ pub fn process(
 ksbh_modules_sdk::export_module!(
     process,
     ksbh_modules_sdk::module_definition!(
-        ksbh_modules_sdk::abi::prelude::KSBHModuleKind::RateLimit,
-        [ksbh_modules_sdk::RequestStage::Request, ksbh_modules_sdk::RequestStage::BeforeRouting]
+        "rate-limit",
+        [
+            ksbh_modules_sdk::RequestStage::Request,
+            ksbh_modules_sdk::RequestStage::BeforeRouting
+        ]
     )
 );
 
@@ -104,11 +107,7 @@ mod tests {
             KSBHHostFnReturn::Success
         }
 
-        unsafe extern "C" fn stub_free_bytes(_: KSBHHostCtxHandle, _: KSBHBytes) {}
-
-        unsafe extern "C" fn stub_reputation_good_boy(
-            _: KSBHHostCtxHandle,
-        ) -> KSBHHostFnReturn {
+        unsafe extern "C" fn stub_reputation_good_boy(_: KSBHHostCtxHandle) -> KSBHHostFnReturn {
             KSBHHostFnReturn::Success
         }
 
@@ -133,16 +132,23 @@ mod tests {
             KSBHHostFnReturn::Success
         }
 
-        unsafe extern "C" fn stub_session_get(
+        unsafe extern "C" fn stub_storage_get(
             _: KSBHHostCtxHandle,
+            _: KSBHStorageScope,
             _: KSBHBytes,
-            _out: *mut KSBHBytes,
+            _: KSBHBytes,
+            out: *mut KSBHBytes,
         ) -> KSBHHostFnReturn {
+            unsafe {
+                (*out).len = 0;
+            }
             KSBHHostFnReturn::NotFound
         }
 
-        unsafe extern "C" fn stub_session_set(
+        unsafe extern "C" fn stub_storage_set(
             _: KSBHHostCtxHandle,
+            _: KSBHStorageScope,
+            _: KSBHBytes,
             _: KSBHBytes,
             _: KSBHBytes,
             _: u64,
@@ -150,24 +156,17 @@ mod tests {
             KSBHHostFnReturn::Success
         }
 
-        unsafe extern "C" fn stub_session_shared_get(
+        unsafe extern "C" fn stub_storage_delete(
             _: KSBHHostCtxHandle,
-            _: KSBHBytes,
-            _out: *mut KSBHBytes,
-        ) -> KSBHHostFnReturn {
-            KSBHHostFnReturn::NotFound
-        }
-
-        unsafe extern "C" fn stub_session_shared_set(
-            _: KSBHHostCtxHandle,
+            _: KSBHStorageScope,
             _: KSBHBytes,
             _: KSBHBytes,
-            _: u64,
         ) -> KSBHHostFnReturn {
             KSBHHostFnReturn::Success
         }
 
         const EMPTY_KV: [KSBHKVString; 0] = [];
+        const EMPTY_BLOB: [u8; 2] = [0u8, 0u8]; // u16 count = 0
         const EMPTY_BYTE: [u8; 0] = [];
 
         let req_info = Box::new(AbiRequestInfo {
@@ -185,11 +184,11 @@ mod tests {
         });
 
         let abi = ksbh_modules_sdk::abi::types::ModuleContext {
-            host_ctx: KSBHHostCtxHandle { inner: 1 },
-            config: KSBHSliceKVStrings {
-                ptr: EMPTY_KV.as_ptr(),
-                len: 0,
+            host_ctx: KSBHHostCtxHandle {
+                inner: std::ptr::null_mut(),
             },
+            config_ptr: EMPTY_BLOB.as_ptr(),
+            config_len: 2,
             headers: KSBHSliceKVStrings {
                 ptr: EMPTY_KV.as_ptr(),
                 len: 0,
@@ -202,25 +201,23 @@ mod tests {
             cookie_header: KSBHString::from_str(""),
             reputation_key: KSBHBytes::from_slice(&[]),
             internal_path: KSBHString::from_str("/_internal"),
-            session_id: SessionID {
-                inner: [0u8; 16],
-            },
+            session_id: SessionID { inner: [0u8; 16] },
             h_log_fn: stub_log,
-            h_free_bytes: stub_free_bytes,
             h_reputation_good_boy_fn: stub_reputation_good_boy,
             h_reputation_get_score_fn: stub_reputation_get_score,
             h_signal_get_fn: stub_signal_get,
-            h_session_get_fn: stub_session_get,
-            h_session_set_fn: stub_session_set,
-            h_session_shared_get_fn: stub_session_shared_get,
-            h_session_shared_set_fn: stub_session_shared_set,
+            h_storage_get_fn: stub_storage_get,
+            h_storage_set_fn: stub_storage_set,
+            h_storage_delete_fn: stub_storage_delete,
+            response_status: 0,
+            response_headers: KSBHSliceKVStrings {
+                ptr: EMPTY_KV.as_ptr(),
+                len: 0,
+            },
         };
 
         let ctx = ksbh_modules_sdk::ModuleContext::try_from(&abi).unwrap();
         let result = process(ksbh_modules_sdk::RequestStage::BeforeRouting, ctx);
-        assert!(matches!(
-            result,
-            Ok(ksbh_modules_sdk::ModuleResult::Pass)
-        ));
+        assert!(matches!(result, Ok(ksbh_modules_sdk::ModuleResult::Pass)));
     }
 }

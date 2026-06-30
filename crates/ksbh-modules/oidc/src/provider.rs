@@ -22,8 +22,8 @@ type CachedMetadata = (
 );
 
 static PROVIDER_METADATA_CACHE: ::std::sync::LazyLock<
-    scc::HashMap<::std::string::String, CachedMetadata>,
-> = ::std::sync::LazyLock::new(scc::HashMap::new);
+    dashmap::DashMap<::std::string::String, CachedMetadata>,
+> = ::std::sync::LazyLock::new(dashmap::DashMap::new);
 
 #[derive(Debug)]
 pub struct OidcConfig<'a> {
@@ -58,7 +58,7 @@ fn get_or_cache_metadata(
     let now = ::std::time::Instant::now();
 
     let cache = &*PROVIDER_METADATA_CACHE;
-    if let Some(entry) = cache.get_sync(issuer_url)
+    if let Some(entry) = cache.get(issuer_url)
         && entry.1 + CACHE_METADATA_TTL > now
     {
         tracing::debug!("OIDC: using cached provider metadata for {}", issuer_url);
@@ -83,7 +83,7 @@ fn get_or_cache_metadata(
 
         match openidconnect::core::CoreProviderMetadata::discover(&oidc_issuer_url, http_client) {
             Ok(provider_metadata) => {
-                cache.upsert_sync(issuer_url.to_string(), (provider_metadata.clone(), now));
+                cache.insert(issuer_url.to_string(), (provider_metadata.clone(), now));
                 tracing::debug!("OIDC: cached new provider metadata for {}", issuer_url);
                 return Ok(provider_metadata);
             }
@@ -91,7 +91,7 @@ fn get_or_cache_metadata(
         }
     }
 
-    if let Some(entry) = cache.get_sync(issuer_url) {
+    if let Some(entry) = cache.get(issuer_url) {
         return Ok(entry.0.clone());
     }
 
@@ -165,6 +165,7 @@ pub fn get_authorization_code(
     redirect_url: &str,
     original_uri: &str,
     session_data: &mut crate::state::OidcSessionData,
+    now: i64,
 ) -> Result<String, &'static str> {
     let client = build_oidc_client(config, redirect_url)?;
 
@@ -184,7 +185,7 @@ pub fn get_authorization_code(
         pkce_verifier: pkce_verifier.into_secret(),
         redirect_to: original_uri.to_string(),
         csrf_token: csrf_token.secret().to_string(),
-        time: ksbh_core::utils::current_unix_time(),
+        time: now,
     });
     session_data.oidc_complete = None;
 

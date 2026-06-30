@@ -34,7 +34,7 @@
 //! ksbh_modules_sdk::export_module!(
 //!     handle_request,
 //!     ksbh_modules_sdk::module_definition!(
-//!         ksbh_modules_sdk::abi::prelude::KSBHModuleKind::OIDC,
+//!         "my-module",
 //!         [ksbh_modules_sdk::abi::prelude::KSBHModuleStage::Request]
 //!     )
 //! );
@@ -46,6 +46,7 @@ pub mod logger;
 pub mod metrics;
 pub mod result;
 pub mod session;
+pub mod time;
 pub mod utils;
 
 pub mod owned_module_response;
@@ -54,13 +55,15 @@ pub mod responses;
 pub use context::{ModuleContext, RequestInfo};
 pub use error::ModuleError;
 pub use metrics::ReputationHandle;
-pub use result::ModuleResult;
+pub use owned_module_response::RequestModifications;
 pub use responses::{empty_response, plain_text_response, redirect_response, text_response};
+pub use result::ModuleResult;
+pub use session::StorageHandle;
 
 pub use ksbh_modules_abi as abi;
 pub type HostSignalKind = abi::functions::KSBHHostSignalKind;
 
-pub type HostModuleCtxHandle = u64;
+pub type HostModuleCtxHandle = *mut std::ffi::c_void;
 pub type RequestStage = abi::types::KSBHModuleStage;
 pub type RequestResult = Result<ModuleResult, ModuleError>;
 
@@ -96,13 +99,19 @@ macro_rules! export_module {
                     return $crate::owned_module_response::SdkOwnedModuleResponse::new_empty(Some(
                         $crate::abi::prelude::KSBHModuleDecision::Error,
                     ))
-                    .to_abi();
+                    .to_abi() as *const $crate::abi::prelude::ModuleResponse;
                 }
             };
 
             match $func(stage, mod_ctx) {
                 Ok($crate::ModuleResult::Pass) => {
                     $crate::owned_module_response::SdkOwnedModuleResponse::new_empty(None)
+                }
+                Ok($crate::ModuleResult::PassModified(modifications)) => {
+                    $crate::owned_module_response::SdkOwnedModuleResponse::new_pass_modified(
+                        "",
+                        modifications,
+                    )
                 }
                 Ok($crate::ModuleResult::Stop(resp)) => {
                     $crate::owned_module_response::SdkOwnedModuleResponse::from_http_response(
@@ -120,7 +129,7 @@ macro_rules! export_module {
                     $crate::abi::prelude::KSBHModuleDecision::Error,
                 )),
             }
-            .to_abi()
+            .to_abi() as *const $crate::abi::prelude::ModuleResponse
         }
 
         #[unsafe(no_mangle)]
@@ -138,31 +147,11 @@ macro_rules! export_module {
 
 #[macro_export]
 macro_rules! module_definition {
-      ($kind:expr, [$($stage:expr),* $(,)?]) => {{
-          static MODULE_STAGES: &[$crate::RequestStage] = &[$($stage),*];
-          static MODULE_NAME: &str = "";
-
-          $crate::abi::prelude::ModuleInfo {
-              kind: $kind,
-              name: $crate::abi::prelude::KSBHString {
-                  inner: $crate::abi::prelude::KSBHBytes {
-                      ptr: MODULE_NAME.as_ptr(),
-                      len: MODULE_NAME.len(),
-                  },
-              },
-              registered_stages: $crate::abi::prelude::KSBHModuleStages {
-                  ptr: MODULE_STAGES.as_ptr(),
-                  len: MODULE_STAGES.len(),
-              },
-          }
-      }};
-
-      ($name:literal, $kind:expr, [$($stage:expr),* $(,)?]) => {{
+      ($name:literal, [$($stage:expr),* $(,)?]) => {{
           static MODULE_STAGES: &[$crate::RequestStage] = &[$($stage),*];
           static MODULE_NAME: &str = $name;
 
           $crate::abi::prelude::ModuleInfo {
-              kind: $kind,
               name: $crate::abi::prelude::KSBHString {
                   inner: $crate::abi::prelude::KSBHBytes {
                       ptr: MODULE_NAME.as_ptr(),

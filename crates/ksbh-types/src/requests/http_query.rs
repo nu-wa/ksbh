@@ -1,14 +1,14 @@
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct HttpQuery {
     pub path: crate::KsbhStr,
-    pub params: Vec<(crate::KsbhStr, crate::KsbhStr)>,
+    pub params: crate::KsbhVec<(crate::KsbhStr, crate::KsbhStr)>,
 }
 
 impl HttpQuery {
     pub fn new(
         req_header: &http::request::Parts,
     ) -> Result<Self, super::http_request::error::HttpRequestError> {
-        let mut params: Vec<(crate::KsbhStr, crate::KsbhStr)> = Vec::new();
+        let mut params: crate::KsbhVec<(crate::KsbhStr, crate::KsbhStr)> = crate::KsbhVec::new();
 
         if let Some(query_params) = req_header.uri.query() {
             for query_with_param in query_params.split('&') {
@@ -16,13 +16,13 @@ impl HttpQuery {
 
                 if let Some(key) = parts.next() {
                     let value = parts.next().unwrap_or("");
-                    params.push((crate::KsbhStr::new(key), crate::KsbhStr::new(value)));
+                    params.push((crate::KsbhStr::from(key), crate::KsbhStr::from(value)));
                 }
             }
         }
 
         Ok(Self {
-            path: smol_str::SmolStr::new(req_header.uri.path()),
+            path: crate::KsbhStr::from(req_header.uri.path()),
             params,
         })
     }
@@ -37,7 +37,7 @@ impl HttpQuery {
     pub fn get_param(&self, param: &str) -> Option<&crate::KsbhStr> {
         self.params
             .iter()
-            .find(|(k, _)| k.as_str() == param)
+            .find(|(k, _)| k.as_ref() == param)
             .map(|(_, v)| v)
     }
 }

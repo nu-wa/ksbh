@@ -1,17 +1,14 @@
-min_version = "2026.5.15"
+min_version = "2026.6.10"
 
 [tools]
 rust = "1.92.0"
 "github:orhun/git-cliff" = "2.13.1"
 "github:endevco/aube" = "1.17.1"
 "github:jdx/hk" = "1.46.0"
-"github:tsenart/vegeta" = "v12.12.0"
+"aqua:grafana/k6" = "1.8.0"
 python = "3.12.7"
-
-[env]
-MISE_TASK_OUTPUT = "interleave"
-MISE_YES = "true"
-NO_COLOR = "1"
+"cargo:cargo-nextest" = "0.9.137"
+"cargo:cargo-chef" = "0.1.77"
 
 [settings]
 python.github_attestations = false
@@ -25,11 +22,9 @@ sources = [
   "crates/**/src/**/*.rs",
   "crates/ksbh-ui/static/css/**/*.css",
 ]
-outputs = [
-  "crates/target/debug/ksbh",
-]
+outputs = ["crates/target/debug/ksbh", "crates/target/debug/ksbh-bench"]
 run = """
-cargo build --manifest-path crates/Cargo.toml -p ksbh
+cargo build --manifest-path crates/Cargo.toml -p ksbh -p ksbh-bench
 """
 
 [tasks."bump-version"]
@@ -47,7 +42,7 @@ sources = [
   "crates/tests/tests/**/*.rs",
 ]
 run = """
-cargo test --manifest-path crates/Cargo.toml --workspace --tests --no-run
+cargo build --manifest-path crates/Cargo.toml --workspace --tests
 """
 
 [tasks."build-release-image"]
@@ -76,15 +71,8 @@ run = "bash mise-tasks/p0-unhappy-tests"
 description = "Run all cdylib module and FFI boundary unit tests"
 depends = ["compile-test-binaries"]
 run = """
-cargo test --manifest-path crates/Cargo.toml \
-    -p ksbh-modules-abi \
-    -p ksbh-modules-sdk \
-    -p http_to_https \
-    -p oidc \
-    -p proof-of-work \
-    -p rate-limit \
-    -p robots-txt \
-    -- --test-threads=1
+cargo nextest run --manifest-path crates/Cargo.toml --profile ci \
+    -E 'package(ksbh-modules-abi) | package(ksbh-modules-sdk) | package(http_to_https) | package(oidc) | package(proof-of-work) | package(rate-limit) | package(robots-txt)'
 """
 
 [tasks."test-modules-e2e"]
@@ -115,10 +103,7 @@ sources = [
   "docs/package.json",
   "crates/ksbh-ui/static/css/shared.css",
 ]
-outputs = [
-  "docs/static/css/style.css",
-  "crates/ksbh-ui/static/css/style.css",
-]
+outputs = ["docs/static/css/style.css", "crates/ksbh-ui/static/css/style.css"]
 run = "bash mise-tasks/build-css"
 
 [tasks."build-docs-site"]
@@ -177,7 +162,7 @@ description = "Package the Helm chart"
 run = "bash mise-tasks/package-helm-chart"
 
 [tasks."bench:install-tools"]
-description = "Install vegeta + docker via mise (ksbh-bench is built locally via build-rust)"
+description = "Install k6 via mise (ksbh-bench is built locally via build-rust)"
 run = "mise install"
 
 [tasks."bench:upstream:build"]
@@ -185,134 +170,156 @@ description = "Build the bench-upstream Docker image"
 run = "docker build -f bench/Dockerfile.upstream -t bench-upstream bench/"
 
 [tasks."bench:ksbh:build"]
-description = "Build the bench-ksbh Docker image from the prebuilt binary"
+description = "Build the bench-ksbh Docker image (multi-stage: rust built in-container, slim runtime). The bench spawns this image as a docker container, so the result must match the dockerd's architecture — building on the host no longer works for colima/amd64."
+run = "docker build -f bench/Dockerfile.ksbh --build-arg CARGO_FEATURES=alloc-mimalloc -t bench-ksbh:latest ."
+
+[tasks."bench:profile:build"]
+description = "Build the profiling ksbh bench image (jemalloc heap profiling enabled)."
+run = "docker build -f bench/Dockerfile.ksbh --build-arg CARGO_FEATURES=bench-profile -t bench-ksbh-profile:latest ."
+
+[tasks."bench:preflight"]
+description = "Run the ksbh-bench preflight: DOCKER_HOST set, k6 on PATH, bench-ksbh image present"
 run = """
-mkdir -p target/bench
-cp crates/target/debug/ksbh target/bench/ksbh
-cd target/bench && docker build -f ../../bench/Dockerfile.ksbh -t bench-ksbh .
+set -e
+test -n "${DOCKER_HOST:-}" || { echo "DOCKER_HOST not set. Export it (e.g. DOCKER_HOST=unix://$HOME/.colima/default/docker.sock) and retry." >&2; exit 1; }
+docker version --format '{{.Server.Version}}' >/dev/null
+command -v k6 >/dev/null || { echo "k6 not on PATH" >&2; exit 1; }
+docker inspect --type=image bench-ksbh:latest >/dev/null \
+  || { echo "bench-ksbh:latest not found; run mise run bench:ksbh:build" >&2; exit 1; }
+echo "preflight ok"
 """
+
+[tasks."bench:run"]
+description = "Run a single scenario in ksbh-only mode (default)"
+usage = 'arg "<scenario>" help="Scenario ID" arg "[mode]" help="ksbh-only | ksbh-vs-nginx (default: ksbh-only)"'
+run = "bash mise-tasks/bench-run"
 
 [tasks."bench:run-scenario"]
-description = "Run a single scenario against ksbh and nginx"
-usage = 'arg "<scenario>" help="Scenario ID"'
-run = "bash bench/run-scenario.sh \"${usage_scenario?}\""
+description = "Run a single scenario in ksbh-vs-nginx mode (default)"
+usage = 'arg "<scenario>" help="Scenario ID" arg "[mode]" help="ksbh-only | ksbh-vs-nginx | ksbh-profile (default: ksbh-vs-nginx)"'
+run = "bash mise-tasks/bench-run-scenario"
 
-[tasks."bench:run-all"]
-description = "Run all 9 scenarios (speed + robustness) against ksbh and nginx"
+[tasks."bench:profile:run"]
+description = "Run one scenario against the profiling ksbh image and save a heap profile artifact next to the result JSON."
+usage = 'arg "<scenario>" help="Scenario ID"'
+run = "bash mise-tasks/bench-run-profile"
+
+[tasks."bench:profile:aggregate"]
+description = "Aggregate bench/profile/results/*.json into bench/profile/report/bench.md + bench/profile/report/bench.html"
 run = """
-set -euo pipefail
-for SCENARIO in \\
-    speed_small_c1 speed_small_c100 speed_large_c50 speed_tls_h2 speed_const_50krps \\
-    robust_slow_loris robust_upstream_kill robust_h2_streams robust_malformed; do
-  bash bench/run-scenario.sh "$SCENARIO"
-done
+mkdir -p bench/profile/report
+cargo run --manifest-path crates/Cargo.toml -p ksbh-bench --bin ksbh-bench -- \
+  aggregate --in bench/profile/results --out bench/profile/report
+cargo run --manifest-path crates/Cargo.toml -p ksbh-bench --bin ksbh-bench -- \
+  aggregate --in bench/profile/results --out bench/profile/report/bench.html
 """
 
+[tasks."bench:profile:all"]
+description = "Build the profile image, run a focused memory profile batch, and aggregate its report."
+run = """
+mise run bench:profile:build
+mkdir -p bench/profile/results
+cargo run --manifest-path crates/Cargo.toml -p ksbh-bench --bin ksbh-bench -- \
+  run-all \
+  --mode ksbh-profile \
+  --out bench/profile/results \
+  --scenarios speed_small_c1,speed_small_c100,post_upload_1m_c20
+mise run bench:profile:aggregate
+"""
+
+[tasks."bench:run-all"]
+description = "Run the 5 speed scenarios with shared services (Rust-driven lifecycle)"
+run = "bash mise-tasks/bench-run-all"
+
 [tasks."bench:aggregate"]
-description = "Aggregate bench/results/*.json → bench/report/bench.md"
-run = "bench/_ksbh-bench.sh aggregate --in bench/results --out bench/report"
+description = "Aggregate bench/results/*.json → bench/report/bench.md + bench/report/bench.html"
+run = "bash mise-tasks/bench-aggregate"
 
 [tasks."bench:compare"]
 description = "Diff two bench runs: mise run bench:compare <old_sha> <new_sha>"
 usage = 'arg "<old>" help="Old SHA" arg "<new>" help="New SHA"'
-run = "bench/_ksbh-bench.sh compare --history=bench/history --old=${usage_old?} --new=${usage_new?}"
+run = "bash mise-tasks/bench-compare"
 
 [tasks."bench:trend"]
 description = "Generate docs/static/bench/index.html from bench/history/"
-run = "bench/_ksbh-bench.sh trend --history=bench/history --out=docs/static/bench/index.html"
+run = "bash mise-tasks/bench-trend"
+
+[tasks."bench:history:prune"]
+description = "Delete old bench/history/<sha>.json snapshots and matching -micro.json files, keeping the newest N stitched runs (default: 30)"
+usage = 'arg "[keep]" help="How many stitched history snapshots to keep (default: 30)"'
+run = "bash mise-tasks/bench-history-prune"
 
 [tasks."bench:gate"]
 description = "Regression check vs parent commit (prints verdicts, exits 1 on REGRESSION)"
-run = """
-bench/_ksbh-bench.sh compare \\
-    --history=bench/history \\
-    --old=$(git rev-parse HEAD~1) \\
-    --new=$(git rev-parse HEAD) \\
-    --format=gate
-"""
+run = "bash mise-tasks/bench-gate"
 
 [tasks."bench:commit"]
 description = "Stage bench history + trend page for the current commit"
-run = """
-SHA=$(git rev-parse HEAD)
-bench/_ksbh-bench.sh aggregate --in bench/results --out bench/history/$SHA.json
-mise run bench:trend
-git add bench/history/$SHA.json docs/static/bench/index.html
-git status
-echo "Review the staged files, then: git commit -m 'bench: record results for $SHA' && git push"
-"""
+run = "bash mise-tasks/bench-commit"
 
 [tasks."bench:all"]
-description = "Full local bench: install, build upstream, build Rust, run ksbh+nginx, aggregate, trend"
-depends = [
-  "bench:install-tools",
-  "bench:upstream:build",
-  "build-rust",
-  "bench:run-all",
-  "bench:aggregate",
-  "bench:trend",
-]
+description = "Full local bench: install k6, build the release bench images, optionally build the profile image, then delegate run/report/history/trend to `ksbh-bench full`"
+run = """
+mise run bench:install-tools
+mise run bench:upstream:build
+mise run bench:ksbh:build
+if [ "${KSBH_BENCH_BUILD_PROFILE:-0}" = "1" ]; then
+  mise run bench:profile:build
+fi
+mise run bench:micro
+cargo run --manifest-path crates/Cargo.toml -p ksbh-bench --bin ksbh-bench -- full
+mise run bench:micro:history
+"""
 
 [tasks."bench:lint"]
-description = "Syntax-check bench shell scripts and the ksbh-bench crate"
-run = '''
-bash -n bench/run-scenario.sh
-cargo build --manifest-path crates/Cargo.toml -p ksbh-bench --bin ksbh-bench
-echo "All bench files passed syntax check"
-'''
+description = "Build + clippy on ksbh-bench"
+run = "bash mise-tasks/bench-lint"
 
 [tasks."bench:micro"]
-description = "Run criterion microbenchmarks for ksbh-core hot-path functions"
-run = "cargo bench --manifest-path crates/Cargo.toml -p ksbh-core --bench hot_path"
+description = "Run every criterion microbenchmark in the workspace, saving each result as the `current` baseline so subsequent runs have a comparison point. Add new benches to the explicit list below as they're authored."
+run = """
+cargo bench --manifest-path crates/Cargo.toml -p ksbh-core --bench hot_path -- --save-baseline current
+cargo bench --manifest-path crates/Cargo.toml -p ksbh-modules-sdk --bench ffi_boundary -- --save-baseline current
+cargo bench --manifest-path crates/Cargo.toml -p oidc --bench oidc -- --save-baseline current
+cargo bench --manifest-path crates/Cargo.toml -p rate-limit --bench rate_limit -- --save-baseline current
+cargo bench --manifest-path crates/Cargo.toml -p proof-of-work --bench proof_of_work -- --save-baseline current
+cargo bench --manifest-path crates/Cargo.toml -p http_to_https --bench http_to_https -- --save-baseline current
+cargo bench --manifest-path crates/Cargo.toml -p robots-txt --bench robots_txt -- --save-baseline current
+"""
+
+[tasks."bench:micro:history"]
+description = "Aggregate `crates/target/criterion` into bench/history/<sha>-micro.json via the `ksbh-bench micro` subcommand. Run after `bench:micro`."
+run = """
+set -e
+SHA=$(git rev-parse HEAD)
+mkdir -p bench/history
+cargo run --manifest-path crates/Cargo.toml -p ksbh-bench --bin ksbh-bench -- \
+    micro \
+    --bench-dir crates/target/criterion \
+    --out bench/history/${SHA}-micro.json
+"""
 
 [tasks."bench:smoke:upstream"]
 description = "Build the bench-upstream image and exercise its endpoints"
-run = '''
-mise run bench:upstream:build
-docker run --rm -d --name bench-upstream-smoke -p 18080:8080 bench-upstream:latest >/dev/null
-sleep 1
-docker exec bench-upstream-smoke python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/healthz').read().decode())" | grep -q "^ok$"
-docker exec bench-upstream-smoke python -c "import urllib.request; print(len(urllib.request.urlopen('http://127.0.0.1:8080/?bytes=200').read()))" | grep -q "^200$"
-docker exec bench-upstream-smoke python -c "import urllib.request; print(len(urllib.request.urlopen('http://127.0.0.1:8080/?bytes=65536').read()))" | grep -q "^65536$"
-docker rm -f bench-upstream-smoke >/dev/null
-echo "Upstream smoke test passed"
-'''
+run = "bash mise-tasks/bench-smoke-upstream"
 
 [tasks."bench:smoke:render"]
 description = "Render a scenario via ksbh-bench and confirm the three outputs exist"
-run = '''
-SMOKE="$HOME/bench-smoke"
-rm -rf "$SMOKE/render" && mkdir -p "$SMOKE/render"
-bench/_ksbh-bench.sh render bench/scenarios/speed_small_c1.toml --out "$SMOKE/render" \\
-    --upstream-port 18080 --proxy-http-port 18081 --proxy-https-port 18082 \\
-    --proxy-internal-port 18083 --proxy-metrics-port 18084 --nginx-http-port 18085 \\
-    --cert-path /etc/bench/cert.pem --key-path /etc/bench/key.pem \\
-    --host-cert-path /tmp/cert.pem --host-key-path /tmp/key.pem
-for f in ksbh.yaml nginx.conf vegeta.targets; do
-  test -f "$SMOKE/render/$f" || { echo "missing: $f" >&2; exit 1; }
-done
-echo "Render smoke test passed"
-'''
+run = "bash mise-tasks/bench-smoke-render"
 
 [tasks."bench:smoke:synthetic"]
 description = "Test aggregate/compare/trend on synthetic data via ksbh-bench"
-run = '''
-SMOKE="$HOME/bench-smoke"
-mkdir -p "$SMOKE/results" "$SMOKE/report" "$SMOKE/history"
-cat > "$SMOKE/results/test_ksbh.json" <<'EOF'
-{"schema_version":"1","scenario":"speed_small_c1","proxy":"ksbh","git_sha":"aaaa","machine":{"cpus":4,"model":"x86_64","kernel":"1.0","hostname":"h"},"started_at":"2026-06-04T10:00:00Z","duration_s":30,"concurrency":100,"tls":false,"workload":{"method":"GET","path":"/","host":"bench.local","body_bytes":200},"results":{"rps":12345.6,"p50_ms":0.5,"p99_ms":1.2,"max_ms":12.0,"errors":{"5xx":0,"4xx":0,"connect_failed":0,"read_timeout":0},"bytes_proxied":2469134},"proxy_peak_rss_kb":12345,"proxy_metrics_snapshot":""}
-EOF
-cat > "$SMOKE/results/test_ksbh2.json" <<'EOF'
-{"schema_version":"1","scenario":"speed_small_c1","proxy":"ksbh","git_sha":"bbbb","machine":{"cpus":4,"model":"x86_64","kernel":"1.0","hostname":"h"},"started_at":"2026-06-04T11:00:00Z","duration_s":30,"concurrency":100,"tls":false,"workload":{"method":"GET","path":"/","host":"bench.local","body_bytes":200},"results":{"rps":11000.0,"p50_ms":0.6,"p99_ms":1.5,"max_ms":15.0,"errors":{"5xx":0,"4xx":0,"connect_failed":0,"read_timeout":0},"bytes_proxied":2200000},"proxy_peak_rss_kb":13000,"proxy_metrics_snapshot":""}
-EOF
-cp "$SMOKE/results/test_ksbh.json" "$SMOKE/history/aaaa.json"
-cp "$SMOKE/results/test_ksbh2.json" "$SMOKE/history/bbbb.json"
-bench/_ksbh-bench.sh aggregate --in "$SMOKE/results" --out "$SMOKE/report"
-bench/_ksbh-bench.sh compare --history="$SMOKE/history" --old=aaaa --new=bbbb --format=markdown
-bench/_ksbh-bench.sh trend --history="$SMOKE/history" --out="$SMOKE/index.html"
-echo "Synthetic smoke test passed"
-'''
+run = "bash mise-tasks/bench-smoke-synthetic"
 
 [tasks."bench:smoke"]
 description = "Full smoke test: lint, upstream, render, synthetic data"
-depends = ["bench:lint", "bench:smoke:upstream", "bench:smoke:render", "bench:smoke:synthetic"]
+depends = [
+  "bench:lint",
+  "bench:smoke:upstream",
+  "bench:smoke:render",
+  "bench:smoke:synthetic",
+]
+
+[tasks.clean]
+description = "Cargo clean"
+run = "cargo clean --manifest-path crates/Cargo.toml"

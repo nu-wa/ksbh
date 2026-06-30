@@ -4,24 +4,11 @@ pub struct Annotations {
     pub peer_options: Option<ksbh_types::providers::proxy::peer_options::PeerOptions>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum AnnotationError {
+    #[error("{0}")]
     Parsing(String),
 }
-
-impl ::std::fmt::Display for AnnotationError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "AnnotationError: {}",
-            match self {
-                Self::Parsing(e) => e.to_string(),
-            }
-        )
-    }
-}
-
-impl ::std::error::Error for AnnotationError {}
 
 impl From<::std::str::ParseBoolError> for AnnotationError {
     fn from(value: ::std::str::ParseBoolError) -> Self {

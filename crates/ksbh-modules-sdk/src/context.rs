@@ -1,10 +1,13 @@
 use ::std::collections::HashMap;
+use ::std::sync::Arc;
 use http::HeaderMap;
+
+use crate::owned_module_response::RequestModifications;
 
 /// Module Context passed from Host to module, only valid for `'ctx`, hence why we try to avoid
 /// allocations and just use views.
 pub struct ModuleContext<'ctx> {
-    pub host_ctx: u64,
+    pub host_ctx: *mut std::ffi::c_void,
     pub config: HashMap<&'ctx str, &'ctx str>,
     pub headers: HeaderMap,
     pub request_info: RequestInfo<'ctx>,
@@ -14,9 +17,11 @@ pub struct ModuleContext<'ctx> {
     pub internal_path: &'ctx str,
     pub session_id: &'ctx [u8; 16],
     logger: crate::logger::Logger,
-    session: crate::session::SessionHandle,
+    response_status: u16,
+    session: crate::session::StorageHandle,
     reputation: crate::metrics::ReputationHandle,
     host_signal_get: ksbh_modules_abi::functions::HostFnSignalGet,
+    time_source: Arc<dyn crate::time::TimeSource>,
 }
 
 /// Parsed HTTP request information.
@@ -49,7 +54,7 @@ impl<'ctx> TryFrom<&'ctx ksbh_modules_abi::types::ModuleContext> for ModuleConte
 
         Ok(Self {
             host_ctx: value.host_ctx.inner,
-            config: abi_string_to_sdk_hashmap(&value.config)?,
+            config: abi_config_blob_to_hashmap(value.config_ptr, value.config_len)?,
             // For now this allocates, I'm fine with it.
             headers: abi_headers_to_sdk(&value.headers)?,
             request_info: unsafe {
@@ -65,14 +70,13 @@ impl<'ctx> TryFrom<&'ctx ksbh_modules_abi::types::ModuleContext> for ModuleConte
             internal_path: abi_string_to_sdk(&value.internal_path)?,
             session_id: &value.session_id.inner,
             logger: crate::logger::Logger::new(value.host_ctx.inner, value.h_log_fn),
-            session: crate::session::SessionHandle::from_ffi(
+            response_status: value.response_status,
+            session: crate::session::StorageHandle::from_ffi(
                 value.host_ctx.inner,
-                value.session_id.inner,
-                value.h_session_get_fn,
-                value.h_session_set_fn,
-                value.h_free_bytes,
-                value.h_session_shared_get_fn,
-                value.h_session_shared_set_fn,
+                value.internal_path.as_str().to_string(),
+                value.h_storage_get_fn,
+                value.h_storage_set_fn,
+                value.h_storage_delete_fn,
             ),
             reputation: crate::metrics::ReputationHandle::from_ffi(
                 value.host_ctx.inner,
@@ -80,6 +84,7 @@ impl<'ctx> TryFrom<&'ctx ksbh_modules_abi::types::ModuleContext> for ModuleConte
                 value.h_reputation_get_score_fn,
             ),
             host_signal_get: value.h_signal_get_fn,
+            time_source: Arc::new(crate::time::SystemTimeSource),
         })
     }
 }
@@ -114,19 +119,25 @@ impl<'ctx> ModuleContext<'ctx> {
         Ok(::std::str::from_utf8(self.body)?)
     }
 
+    pub fn now(&self) -> ::std::time::Duration {
+        self.time_source.now_unix()
+    }
+
     pub fn session_get_parse<T>(&self, key: &str) -> Result<Option<T>, crate::ModuleError>
     where
         T: ::std::str::FromStr,
         T::Err: ::std::fmt::Display,
     {
-        let Some(raw) = self.session.get(key)? else {
+        let Some(raw) = self.session.module().get(key)? else {
             return Ok(None);
         };
 
         let value = ::std::str::from_utf8(&raw)?;
-        let parsed = value.parse::<T>().map_err(|error| crate::ModuleError::Abi {
-            message: format!("failed to parse session key `{key}`: {error}"),
-        })?;
+        let parsed = value
+            .parse::<T>()
+            .map_err(|error| crate::ModuleError::Abi {
+                message: format!("failed to parse session key `{key}`: {error}"),
+            })?;
 
         Ok(Some(parsed))
     }
@@ -148,7 +159,7 @@ impl<'ctx> ModuleContext<'ctx> {
     }
 
     pub fn session_get(&self, key: &str) -> Result<Option<Vec<u8>>, crate::ModuleError> {
-        self.session.get(key)
+        self.session.module().get(key)
     }
 
     pub fn session_set(
@@ -157,11 +168,11 @@ impl<'ctx> ModuleContext<'ctx> {
         data: &[u8],
         ttl: Option<u64>,
     ) -> Result<(), crate::ModuleError> {
-        self.session.set(key, data, ttl)
+        self.session.module().set(key, data, ttl)
     }
 
     pub fn session_get_shared(&self, key: &str) -> Result<Option<Vec<u8>>, crate::ModuleError> {
-        self.session.get_shared(key)
+        self.session.shared().get(key)
     }
 
     pub fn session_set_shared(
@@ -170,7 +181,7 @@ impl<'ctx> ModuleContext<'ctx> {
         data: &[u8],
         ttl: Option<u64>,
     ) -> Result<(), crate::ModuleError> {
-        self.session.set_shared(key, data, ttl)
+        self.session.shared().set(key, data, ttl)
     }
 
     pub fn reputation_good_boy(&self) -> Result<(), crate::ModuleError> {
@@ -181,10 +192,7 @@ impl<'ctx> ModuleContext<'ctx> {
         self.reputation.reputation_score()
     }
 
-    pub fn host_signal(
-        &self,
-        kind: crate::HostSignalKind,
-    ) -> Result<u64, crate::ModuleError> {
+    pub fn host_signal(&self, kind: crate::HostSignalKind) -> Result<u64, crate::ModuleError> {
         unsafe {
             let mut result = 0_u64;
 
@@ -196,22 +204,34 @@ impl<'ctx> ModuleContext<'ctx> {
                 &mut result,
             ) {
                 ksbh_modules_abi::types::KSBHHostFnReturn::Success => Ok(result),
-                ksbh_modules_abi::types::KSBHHostFnReturn::NotFound => Err(
-                    crate::ModuleError::Host {
+                ksbh_modules_abi::types::KSBHHostFnReturn::NotFound => {
+                    Err(crate::ModuleError::Host {
                         message: "host signal not found".to_string(),
-                    },
-                ),
-                ksbh_modules_abi::types::KSBHHostFnReturn::BadArgument => Err(
-                    crate::ModuleError::Host {
+                    })
+                }
+                ksbh_modules_abi::types::KSBHHostFnReturn::BadArgument => {
+                    Err(crate::ModuleError::Host {
                         message: "host signal rejected: bad argument".to_string(),
-                    },
-                ),
-                ksbh_modules_abi::types::KSBHHostFnReturn::HostFailure => Err(
-                    crate::ModuleError::Host {
+                    })
+                }
+                ksbh_modules_abi::types::KSBHHostFnReturn::HostFailure => {
+                    Err(crate::ModuleError::Host {
                         message: "host signal failed".to_string(),
-                    },
-                ),
+                    })
+                }
             }
         }
+    }
+
+    pub fn storage(&self) -> &crate::session::StorageHandle {
+        &self.session
+    }
+
+    pub fn response_status(&self) -> u16 {
+        self.response_status
+    }
+
+    pub fn request_modifications(self, modifications: RequestModifications) -> crate::ModuleResult {
+        crate::ModuleResult::PassModified(modifications)
     }
 }

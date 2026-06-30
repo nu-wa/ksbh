@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Regenerate docs/static/bench/index.html (the trend page) from history.
+set -euo pipefail
+
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+BENCH_BIN="$(resolve_bench_bin)"
+exec "${BENCH_BIN}" trend \
+  --history=bench/history \
+  --out=docs/static/bench/index.html

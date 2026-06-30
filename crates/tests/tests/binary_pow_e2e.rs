@@ -1,5 +1,3 @@
-use sha2::Digest;
-
 // ── Shared helpers (duplicated per test file pattern in this crate) ───
 
 fn repo_root() -> ::std::path::PathBuf {
@@ -35,9 +33,8 @@ fn find_compiled_module_artifact(module_stem: &str) -> Result<::std::path::PathB
             )
         })?;
         for entry in entries {
-            let entry = entry.map_err(|error| {
-                format!("failed to iterate module artifact directory: {error}")
-            })?;
+            let entry = entry
+                .map_err(|error| format!("failed to iterate module artifact directory: {error}"))?;
             let path = entry.path();
             if !path.is_file() {
                 continue;
@@ -132,23 +129,6 @@ fn parse_challenge_from_html(html: &str) -> (String, usize, String) {
     (challenge, difficulty, html.to_string())
 }
 
-fn find_action_url(html: &str) -> String {
-    html.lines()
-        .find(|line| line.contains("action="))
-        .and_then(|line| {
-            let start = line.find("action=\"")?;
-            let value_start = start + 8;
-            let end = line[value_start..].find('"')?;
-            Some(line[value_start..value_start + end].to_string())
-        })
-        .unwrap_or_else(|| {
-            panic!(
-                "could not find action URL in HTML:\n---\n{}\n---",
-                &html[..html.len().min(500)]
-            )
-        })
-}
-
 // ── Retry helper for module loading race ─────────────────────────────
 
 fn is_transient_module_loading_failure(status: reqwest::StatusCode, body: &str) -> bool {
@@ -194,7 +174,10 @@ async fn post_wait_for_non_500(
         let response = client
             .post(url)
             .header(reqwest::header::HOST, host)
-            .header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
             .body(body.to_string())
             .send()
             .await
@@ -233,18 +216,19 @@ ingresses:
           port: 0
 "#;
 
-    let mut fixture =
-        tests::binary::BinaryFixture::new("pow-challenge", routing_yaml)
-            .expect("failed to create binary fixture");
+    let mut fixture = tests::binary::BinaryFixture::new("pow-challenge", routing_yaml)
+        .expect("failed to create binary fixture");
 
-    let module_artifact =
-        find_compiled_module_artifact("proof_of_work").unwrap_or_else(|error| {
-            panic!(
-                "{error}; run `cargo build -p proof-of-work --manifest-path crates/Cargo.toml` first"
-            )
-        });
+    let module_artifact = find_compiled_module_artifact("proof_of_work").unwrap_or_else(|error| {
+        panic!(
+            "{error}; run `cargo build -p proof-of-work --manifest-path crates/Cargo.toml` first"
+        )
+    });
     let module_file_name = module_artifact.file_name().unwrap_or_else(|| {
-        panic!("module artifact path has no file name: {:?}", module_artifact)
+        panic!(
+            "module artifact path has no file name: {:?}",
+            module_artifact
+        )
     });
     ::std::fs::copy(
         &module_artifact,
@@ -279,7 +263,8 @@ ingresses:
         &client,
         &format!("{}/", fixture.http_base_addr()),
         "pow.test.local",
-    ).await;
+    )
+    .await;
     assert!(
         status == reqwest::StatusCode::UNAUTHORIZED || status == reqwest::StatusCode::FOUND,
         "expected 401 (challenge) or 302 (redirect from cookie domain), got {} body={}\nlogs:\n{}",
@@ -324,18 +309,19 @@ ingresses:
           port: 0
 "#;
 
-    let mut fixture =
-        tests::binary::BinaryFixture::new("pow-invalid", routing_yaml)
-            .expect("failed to create binary fixture");
+    let mut fixture = tests::binary::BinaryFixture::new("pow-invalid", routing_yaml)
+        .expect("failed to create binary fixture");
 
-    let module_artifact =
-        find_compiled_module_artifact("proof_of_work").unwrap_or_else(|error| {
-            panic!(
-                "{error}; run `cargo build -p proof-of-work --manifest-path crates/Cargo.toml` first"
-            )
-        });
+    let module_artifact = find_compiled_module_artifact("proof_of_work").unwrap_or_else(|error| {
+        panic!(
+            "{error}; run `cargo build -p proof-of-work --manifest-path crates/Cargo.toml` first"
+        )
+    });
     let module_file_name = module_artifact.file_name().unwrap_or_else(|| {
-        panic!("module artifact path has no file name: {:?}", module_artifact)
+        panic!(
+            "module artifact path has no file name: {:?}",
+            module_artifact
+        )
     });
     ::std::fs::copy(
         &module_artifact,
@@ -371,7 +357,8 @@ ingresses:
         &format!("{}/_ksbh_internal/pow", fixture.http_base_addr()),
         "pow-invalid.test.local",
         "challenge=garbage.invalid.data&nonce=12345",
-    ).await;
+    )
+    .await;
     assert!(
         status.is_client_error(),
         "expected 4xx for invalid challenge, got {}\nlogs:\n{}",
@@ -411,18 +398,19 @@ ingresses:
 "#
     );
 
-    let mut fixture =
-        tests::binary::BinaryFixture::new("pow-valid", routing_yaml.as_str())
-            .expect("failed to create binary fixture");
+    let mut fixture = tests::binary::BinaryFixture::new("pow-valid", routing_yaml.as_str())
+        .expect("failed to create binary fixture");
 
-    let module_artifact =
-        find_compiled_module_artifact("proof_of_work").unwrap_or_else(|error| {
-            panic!(
-                "{error}; run `cargo build -p proof-of-work --manifest-path crates/Cargo.toml` first"
-            )
-        });
+    let module_artifact = find_compiled_module_artifact("proof_of_work").unwrap_or_else(|error| {
+        panic!(
+            "{error}; run `cargo build -p proof-of-work --manifest-path crates/Cargo.toml` first"
+        )
+    });
     let module_file_name = module_artifact.file_name().unwrap_or_else(|| {
-        panic!("module artifact path has no file name: {:?}", module_artifact)
+        panic!(
+            "module artifact path has no file name: {:?}",
+            module_artifact
+        )
     });
     ::std::fs::copy(
         &module_artifact,
@@ -457,7 +445,8 @@ ingresses:
         &client,
         &format!("{}/", fixture.http_base_addr()),
         "pow-valid.test.local",
-    ).await;
+    )
+    .await;
 
     if status == reqwest::StatusCode::FOUND {
         // Already authenticated (maybe from a prior test run)
@@ -491,12 +480,8 @@ ingresses:
         urlencoding::encode(&challenge),
         nonce,
     );
-    let (post_status, post_body) = wait_for_non_500(
-        &client,
-        &submit_url,
-        "pow-valid.test.local",
-    )
-    .await;
+    let (post_status, post_body) =
+        wait_for_non_500(&client, &submit_url, "pow-valid.test.local").await;
     // Should get a redirect (302) or success response
     assert!(
         post_status.is_redirection() || post_status.is_success(),
@@ -533,18 +518,19 @@ ingresses:
           port: 0
 "#;
 
-    let mut fixture =
-        tests::binary::BinaryFixture::new("pow-ws", routing_yaml)
-            .expect("failed to create binary fixture");
+    let mut fixture = tests::binary::BinaryFixture::new("pow-ws", routing_yaml)
+        .expect("failed to create binary fixture");
 
-    let module_artifact =
-        find_compiled_module_artifact("proof_of_work").unwrap_or_else(|error| {
-            panic!(
-                "{error}; run `cargo build -p proof-of-work --manifest-path crates/Cargo.toml` first"
-            )
-        });
+    let module_artifact = find_compiled_module_artifact("proof_of_work").unwrap_or_else(|error| {
+        panic!(
+            "{error}; run `cargo build -p proof-of-work --manifest-path crates/Cargo.toml` first"
+        )
+    });
     let module_file_name = module_artifact.file_name().unwrap_or_else(|| {
-        panic!("module artifact path has no file name: {:?}", module_artifact)
+        panic!(
+            "module artifact path has no file name: {:?}",
+            module_artifact
+        )
     });
     ::std::fs::copy(
         &module_artifact,

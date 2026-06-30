@@ -19,8 +19,6 @@ fn type_layout_sanity() {
     assert_eq!(size_of::<KSBHSliceKVStrings>(), 16);
     // SessionID: [u8; 16]
     assert_eq!(size_of::<SessionID>(), 16);
-    // KSBHModuleKind: repr(u16) = 2 bytes
-    assert_eq!(size_of::<KSBHModuleKind>(), 2);
     // KSBHModuleStage: repr(u16) = 2 bytes
     assert_eq!(size_of::<KSBHModuleStage>(), 2);
     // KSBHModuleStages: ptr(8) + len(8)
@@ -29,18 +27,18 @@ fn type_layout_sanity() {
     assert_eq!(size_of::<KSBHHostCtxHandle>(), 8);
     // KSBHHostFnReturn: repr(u16) = 2 bytes
     assert_eq!(size_of::<KSBHHostFnReturn>(), 2);
-    // ModuleResponse: body(16) + decision(2) + padding(6) + headers(16) + status_code(2) + padding(6) = 48
-    assert_eq!(size_of::<ModuleResponse>(), 48);
+    // ModuleResponse: body(16) + decision(4) + padding(4) + headers(16) + status_code(2) + padding(6) + modified_headers(16) + removed_headers(16) + modified_body(16) = 96
+    assert_eq!(size_of::<ModuleResponse>(), 96);
     // KSBHModuleDecision: repr(u16) = 2 bytes
     assert_eq!(size_of::<KSBHModuleDecision>(), 2);
     // LogLevel: repr(u16) = 2 bytes
     assert_eq!(size_of::<LogLevel>(), 2);
     // KsbhAbiVersion: major(2) + minor(2) + patch(2) + padding(2)
     assert_eq!(size_of::<KsbhAbiVersion>(), 8);
-    // ModuleInfo: kind(2) + padding(6) + name(16) + registered_stages(16) = 40
-    assert_eq!(size_of::<ModuleInfo>(), 40);
-    // ModuleDescriptor: magic(8) + version(8) + info(40) + 2 fn ptrs(8 each) = 72
-    assert_eq!(size_of::<ModuleDescriptor>(), 72);
+    // ModuleInfo: name(16) + registered_stages(16) = 32
+    assert_eq!(size_of::<ModuleInfo>(), 32);
+    // ModuleDescriptor: magic(8) + version(8) + info(32) + 2 fn ptrs(8 each) = 64
+    assert_eq!(size_of::<ModuleDescriptor>(), 64);
 }
 
 #[test]

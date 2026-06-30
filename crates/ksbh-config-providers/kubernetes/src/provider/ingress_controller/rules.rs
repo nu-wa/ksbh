@@ -3,7 +3,8 @@ pub async fn collect_rules(
     namespace: &str,
     rules: &[k8s_openapi::api::networking::v1::IngressRule],
     obj: &::std::sync::Arc<k8s_openapi::api::networking::v1::Ingress>,
-) -> Result<Vec<ksbh_core::routing::HostRules>, crate::provider::controller_error::ControllerError> {
+) -> Result<Vec<ksbh_core::routing::HostRules>, crate::provider::controller_error::ControllerError>
+{
     let mut hosts: Vec<ksbh_core::routing::HostRules> = Vec::new();
 
     for rule in rules {
@@ -40,7 +41,7 @@ pub async fn collect_rules(
 
         hosts.push(ksbh_core::routing::HostRules {
             host: host.clone(),
-            rules: rules_out,
+            rules: rules_out.into(),
         });
     }
 
@@ -57,16 +58,19 @@ pub(crate) async fn resolve_path_service(
         let port = resolve_service_port(ctx, namespace, service).await?;
 
         let key = (
-            ksbh_types::KsbhStr::new(namespace),
-            ksbh_types::KsbhStr::new(&service.name),
+            ksbh_types::KsbhStr::from(namespace),
+            ksbh_types::KsbhStr::from(service.name.as_str()),
         );
+        // SAFETY: KsbhMap has a loud-failure Clone impl; never .clone() it.
+        // The service_watcher closure in ingress_controller/mod.rs reads
+        // from ctx.services_refs — the same field this insert writes to.
         ctx.services_refs
-            .upsert_sync(key, kube::runtime::reflector::ObjectRef::from_obj(obj));
+            .insert(key, kube::runtime::reflector::ObjectRef::from_obj(obj));
 
         let service_name = format!("{}.{}.svc.cluster.local", service.name, namespace);
 
         Some(ksbh_core::routing::Backend::Upstream {
-            name: ksbh_types::KsbhStr::new(service_name),
+            name: ksbh_types::KsbhStr::from(service_name),
             port,
         })
     } else if let Some(ressource) = &backend.resource {

@@ -14,7 +14,6 @@ bytes = { workspace = true }
 base64 = { workspace = true }
 hashbrown = { workspace = true }
 http = { workspace = true }
-h2 = "0.4.13"
 http_to_https = { path = "../ksbh-modules/http_to_https/" }
 httpdate = "1.0.3"
 jemalloc_pprof = { version = "0.8.1", optional = true }
@@ -27,6 +26,8 @@ memmap2 = "0.9.9"
 mime_guess = "2.0.5"
 oidc = { path = "../ksbh-modules/oidc/" }
 pingora = { workspace = true }
+pingora-http = { workspace = true }
+pingora-proxy = { workspace = true }
 pingora-runtime = { workspace = true }
 # KSBH
 proof-of-work = { path = "../ksbh-modules/proof-of-work/" }
@@ -36,13 +37,11 @@ pyroscope_pprofrs = { version = "0.2.10", optional = true }
 rate-limit = { path = "../ksbh-modules/rate-limit/" }
 redis = { workspace = true }
 robots-txt = { path = "../ksbh-modules/robots-txt/" }
-scc = { workspace = true }
-schemars = { workspace = true }
+dashmap = { workspace = true }
 # Parsing deps
 serde = { workspace = true }
 serde_json = { workspace = true }
-smol_str = { workspace = true }
-tikv-jemallocator = { workspace = true }
+tikv-jemallocator = { workspace = true, optional = true }
 tokio = { workspace = true }
 # Logging
 tracing = { workspace = true }
@@ -52,7 +51,7 @@ tracing-subscriber = { workspace = true }
 urlencoding = { workspace = true }
 uuid = { workspace = true }
 
-mimalloc = { workspace = true }
+mimalloc = { workspace = true, optional = true }
 
 anyhow = { workspace = true }
 thiserror = { workspace = true }
@@ -66,18 +65,15 @@ workspace = true
 default-features = false
 features = ["alloc", "async-await"]
 
-[dependencies.k8s-openapi]
-workspace = true
-
-[dependencies.kube]
-workspace = true
-
 [features]
-default = ["profiling"]
-profiling = [
-  "jemalloc_pprof",
-  "pyroscope",
-  "pyroscope_pprofrs",
+default = ["alloc-mimalloc"]
+alloc-mimalloc = ["dep:mimalloc"]
+alloc-jemalloc = ["dep:tikv-jemallocator"]
+profiling-pyroscope = ["dep:pyroscope", "dep:pyroscope_pprofrs"]
+profiling-heap = [
+  "dep:jemalloc_pprof",
+  "alloc-jemalloc",
   "tikv-jemallocator/profiling",
   "tikv-jemallocator/unprefixed_malloc_on_supported_platforms",
 ]
+bench-profile = ["profiling-heap"]

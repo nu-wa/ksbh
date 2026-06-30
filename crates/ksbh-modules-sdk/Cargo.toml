@@ -6,8 +6,6 @@ edition = "2024"
 [dependencies]
 bytes = { workspace = true }
 http = { workspace = true }
-smol_str = { workspace = true }
-ksbh-core = { path = "../ksbh-core/" }
 ksbh-modules-abi = { path = "../ksbh-modules-abi/" }
 thiserror = { workspace = true }
 anyhow = { workspace = true }
@@ -15,3 +13,12 @@ anyhow = { workspace = true }
 [dev-dependencies]
 tracing = { workspace = true }
 proptest = { workspace = true }
+criterion = { workspace = true }
+
+[features]
+test-utils = []
+
+[[bench]]
+name = "ffi_boundary"
+harness = false
+path = "benches/ffi_boundary.rs"

@@ -1,9 +1,11 @@
+use ksbh_core::{KsbhArc, KsbhVec};
+
 pub struct DynamicTLS {
-    certs: ksbh_core::certs::CertsReader,
+    certs: KsbhArc<dyn ksbh_core::traits::CertsRead>,
 }
 
 impl DynamicTLS {
-    pub fn new(certs: ksbh_core::certs::CertsReader) -> Self {
+    pub fn new(certs: KsbhArc<dyn ksbh_core::traits::CertsRead>) -> Self {
         Self { certs }
     }
 }
@@ -63,10 +65,7 @@ fn load_default_cert() -> Option<ksbh_core::certs::Certificate> {
         return None;
     }
 
-    Some((
-        ::std::sync::Arc::new(key),
-        ::std::sync::Arc::new(cert_chain),
-    ))
+    Some((KsbhArc::new(key), KsbhArc::new(KsbhVec::from(cert_chain))))
 }
 
 #[async_trait::async_trait]
@@ -83,7 +82,8 @@ impl pingora::listeners::TlsAccept for DynamicTLS {
         };
 
         let fallback_cert = DEFAULT_CERT.as_ref();
-        let (private_key, cert_chain) = match cert_data.as_ref().or(fallback_cert) {
+        let combined: Option<&ksbh_core::certs::Certificate> = cert_data.as_ref().or(fallback_cert);
+        let (private_key, cert_chain): (&_, &_) = match combined {
             Some(cert) => (cert.0.as_ref(), cert.1.as_ref()),
             None => {
                 tracing::error!(

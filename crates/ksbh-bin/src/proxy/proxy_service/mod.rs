@@ -1,37 +1,47 @@
+use ksbh_core::KsbhArc;
+use ksbh_core::KsbhVec;
+
 #[allow(clippy::too_many_arguments)]
 pub fn create_service(
-    config: ::std::sync::Arc<ksbh_core::Config>,
+    config: KsbhArc<ksbh_core::Config>,
     tls_settings: pingora::listeners::tls::TlsSettings,
-    storage: ::std::sync::Arc<ksbh_core::Storage>,
-    hosts: ksbh_core::routing::RouterReader,
+    hosts: KsbhArc<dyn ksbh_core::traits::RouterRead>,
     metrics_sender: tokio::sync::mpsc::Sender<ksbh_core::metrics::RequestMetrics>,
-    sessions: ::std::sync::Arc<
+    sessions: KsbhArc<
         ksbh_core::storage::redis_hashmap::RedisHashMap<
             ksbh_core::storage::module_session_key::ModuleSessionKey,
-            Vec<u8>,
+            KsbhVec<u8>,
         >,
     >,
-    modules: ::std::sync::Arc<ksbh_core::modules::runtime::module_host::ModuleHost>,
-    cookie_settings: ::std::sync::Arc<ksbh_core::cookies::CookieSettings>,
+    modules: KsbhArc<ksbh_core::modules::runtime::module_host::ModuleHost>,
+    cookie_settings: KsbhArc<ksbh_core::cookies::CookieSettings>,
+    signals: KsbhArc<dyn ksbh_core::metrics::runtime_signals::RuntimeSignalReader>,
 ) -> pingora::services::listening::Service<pingora::proxy::HttpProxy<ksbh_core::ProxyService>> {
-    let pingora_server_conf = ::std::sync::Arc::new(
+    let pingora_server_conf = KsbhArc::new(
         config
             .to_server_conf()
             .validate()
             .expect("Invalid server configuration"),
     );
 
+    let error_renderer: KsbhArc<dyn ksbh_core::proxy::stages::ErrorRenderer> = {
+        let raw: std::sync::Arc<dyn ksbh_core::proxy::stages::ErrorRenderer> =
+            std::sync::Arc::new(super::error_renderer::BinErrorRenderer::new());
+        KsbhArc::from(raw)
+    };
+
     let proxy_service = ksbh_core::proxy::ProxyService::new(
         config.clone(),
-        storage,
         hosts,
         metrics_sender,
         sessions,
         modules,
         cookie_settings,
+        signals,
+        error_renderer,
     );
 
-    let proxy_inner = pingora::proxy::http_proxy(&pingora_server_conf, proxy_service);
+    let proxy_inner = pingora::proxy::http_proxy(&pingora_server_conf.inner, proxy_service);
 
     let mut proxy =
         pingora::services::listening::Service::new("HttpProxy".to_string(), proxy_inner);

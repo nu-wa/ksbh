@@ -1,167 +1,168 @@
 use crate::HostModuleCtxHandle;
 use ksbh_modules_abi::{
-    functions::{HostFnFreeBytes, HostFnSessionGet, HostFnSessionSet, HostFnSessionSharedGet, HostFnSessionSharedSet},
-    types::{KSBHBytes, KSBHHostCtxHandle, KSBHHostFnReturn},
+    functions::{HostFnStorageDelete, HostFnStorageGet, HostFnStorageSet},
+    prelude::{KSBHBytes, KSBHHostFnReturn, KSBHStorageScope},
 };
 
-/// Handle for reading and writing module-specific session data.
-///
-/// Session data is namespaced by module name and stored per-session (identified by session ID).
-/// Data persists across requests and can have optional TTL expiration.
-pub struct SessionHandle {
-    ctx_handle: HostModuleCtxHandle,
-    session_id: [u8; 16],
-    get: HostFnSessionGet,
-    set: HostFnSessionSet,
-    shared_get: HostFnSessionSharedGet,
-    shared_set: HostFnSessionSharedSet,
-    free: HostFnFreeBytes,
+pub struct StorageHandle {
+    pub(crate) ctx_handle: HostModuleCtxHandle,
+    pub(crate) module_name: String,
+    get_fn: HostFnStorageGet,
+    set_fn: HostFnStorageSet,
+    delete_fn: HostFnStorageDelete,
 }
 
-impl SessionHandle {
-    /// Creates a SessionHandle from FFI function pointers.
-    pub fn from_ffi(
+impl StorageHandle {
+    pub(crate) fn from_ffi(
         ctx_handle: HostModuleCtxHandle,
-        session_id: [u8; 16],
-        get: HostFnSessionGet,
-        set: HostFnSessionSet,
-        free: HostFnFreeBytes,
-        shared_get: HostFnSessionSharedGet,
-        shared_set: HostFnSessionSharedSet,
+        module_name: String,
+        get_fn: HostFnStorageGet,
+        set_fn: HostFnStorageSet,
+        delete_fn: HostFnStorageDelete,
     ) -> Self {
         Self {
             ctx_handle,
-            session_id,
-            get,
-            set,
-            free,
-            shared_get,
-            shared_set,
+            module_name,
+            get_fn,
+            set_fn,
+            delete_fn,
         }
     }
 
-    /// Returns the 16-byte session identifier.
-    pub fn session_id(&self) -> [u8; 16] {
-        self.session_id
+    pub fn module(&self) -> ScopedStorage<'_> {
+        ScopedStorage {
+            handle: self,
+            scope: KSBHStorageScope::ModuleSession,
+        }
     }
 
-    /// Retrieves session data for the given key.
-    ///
-    /// Returns `None` if no data exists for the key.
+    pub fn shared(&self) -> ScopedStorage<'_> {
+        ScopedStorage {
+            handle: self,
+            scope: KSBHStorageScope::SharedSession,
+        }
+    }
+
+    pub fn global(&self) -> ScopedStorage<'_> {
+        ScopedStorage {
+            handle: self,
+            scope: KSBHStorageScope::Global,
+        }
+    }
+}
+
+pub struct ScopedStorage<'a> {
+    handle: &'a StorageHandle,
+    scope: KSBHStorageScope,
+}
+
+impl ScopedStorage<'_> {
     pub fn get(&self, key: &str) -> Result<Option<Vec<u8>>, crate::ModuleError> {
-        let mut host_buffer = KSBHBytes {
-            ptr: ::std::ptr::null_mut(),
-            len: 0,
-        };
-
-        let key = KSBHBytes {
-            ptr: key.as_ptr(),
-            len: key.len(),
-        };
-
-        unsafe {
-            match (self.get)(
-                KSBHHostCtxHandle {
-                    inner: self.ctx_handle,
-                },
-                key,
-                &mut host_buffer,
-            ) {
-                KSBHHostFnReturn::Success => {
-                    if host_buffer.ptr.is_null() || host_buffer.len == 0 {
-                        return Err(crate::ModuleError::Host {
-                            message: "host returned empty session buffer".to_string(),
-                        });
-                    }
-
-                    let value =
-                        ::std::slice::from_raw_parts(host_buffer.ptr, host_buffer.len).to_vec();
-
-                    (self.free)(
-                        KSBHHostCtxHandle {
-                            inner: self.ctx_handle,
-                        },
-                        host_buffer,
-                    );
-
-                    Ok(Some(value))
-                }
-                KSBHHostFnReturn::NotFound => Ok(None),
-                KSBHHostFnReturn::BadArgument => Err(crate::ModuleError::Host {
-                    message: "session get rejected: bad argument".to_string(),
-                }),
-                KSBHHostFnReturn::HostFailure => Err(crate::ModuleError::Host {
-                    message: "session get failed".to_string(),
-                }),
-            }
-        }
-    }
-    /// Stores session data for the given key.
-    ///
-    /// Returns `Ok` if the data was stored successfully.
-    /// If no ttl is specified, 0 is sent to the Host, and the Host decides for how long it will
-    /// store it. For now we do not allow an indefinite TTL.
-    pub fn set(&self, key: &str, data: &[u8], ttl: Option<u64>) -> Result<(), crate::ModuleError> {
-        unsafe {
-            match (self.set)(
-                KSBHHostCtxHandle {
-                    inner: self.ctx_handle,
-                },
-                KSBHBytes {
-                    ptr: key.as_ptr(),
-                    len: key.len(),
-                },
-                KSBHBytes {
-                    ptr: data.as_ptr(),
-                    len: data.len(),
-                },
-                ttl.unwrap_or(0),
-            ) {
-                KSBHHostFnReturn::Success => Ok(()),
-                KSBHHostFnReturn::BadArgument => Err(crate::ModuleError::Host {
-                    message: "session set rejected: bad argument".to_string(),
-                }),
-                KSBHHostFnReturn::HostFailure => Err(crate::ModuleError::Host {
-                    message: "session set failed".to_string(),
-                }),
-                KSBHHostFnReturn::NotFound => Err(crate::ModuleError::Host {
-                    message: "session set failed: host context not found".to_string(),
-                }),
-            }
-        }
-    }
-
-    pub fn get_shared(&self, key: &str) -> Result<Option<Vec<u8>>, crate::ModuleError> {
         let key_bytes = KSBHBytes::from_slice(key.as_bytes());
-        let mut out = KSBHBytes { ptr: ::std::ptr::null_mut(), len: 0 };
+        let mod_name = KSBHBytes::from_slice(self.handle.module_name.as_bytes());
 
-        match unsafe { (self.shared_get)(KSBHHostCtxHandle { inner: self.ctx_handle }, key_bytes, &mut out) } {
+        let mut buf: Vec<u8> = vec![0u8; 4096];
+        let mut out = KSBHBytes {
+            ptr: buf.as_mut_ptr(),
+            len: buf.len(),
+        };
+
+        let result = unsafe {
+            (self.handle.get_fn)(
+                ksbh_modules_abi::types::KSBHHostCtxHandle {
+                    inner: self.handle.ctx_handle,
+                },
+                self.scope,
+                mod_name,
+                key_bytes,
+                &mut out,
+            )
+        };
+
+        match result {
             KSBHHostFnReturn::Success => {
-                if out.ptr.is_null() || out.len == 0 {
-                    return Ok(None);
+                unsafe {
+                    buf.set_len(out.len);
                 }
-                let data = unsafe { std::slice::from_raw_parts(out.ptr, out.len).to_vec() };
-                unsafe { (self.free)(KSBHHostCtxHandle { inner: self.ctx_handle }, out) };
-                Ok(Some(data))
+                Ok(Some(buf))
             }
             KSBHHostFnReturn::NotFound => Ok(None),
-            other => Err(crate::ModuleError::abi(format!(
-                "shared session get failed: {:?}", other
-            ))),
+            KSBHHostFnReturn::HostFailure => {
+                let needed = out.len;
+                buf.resize(needed, 0);
+                out = KSBHBytes {
+                    ptr: buf.as_mut_ptr(),
+                    len: buf.len(),
+                };
+                let mod_name = KSBHBytes::from_slice(self.handle.module_name.as_bytes());
+                let key_bytes = KSBHBytes::from_slice(key.as_bytes());
+                let r2 = unsafe {
+                    (self.handle.get_fn)(
+                        ksbh_modules_abi::types::KSBHHostCtxHandle {
+                            inner: self.handle.ctx_handle,
+                        },
+                        self.scope,
+                        mod_name,
+                        key_bytes,
+                        &mut out,
+                    )
+                };
+                if r2 == KSBHHostFnReturn::Success {
+                    unsafe {
+                        buf.set_len(out.len);
+                    }
+                    Ok(Some(buf))
+                } else {
+                    Err(crate::ModuleError::host("failed to read storage"))
+                }
+            }
+            _ => Err(crate::ModuleError::host("storage get failed")),
         }
     }
 
-    pub fn set_shared(&self, key: &str, data: &[u8], ttl: Option<u64>) -> Result<(), crate::ModuleError> {
+    pub fn set(&self, key: &str, value: &[u8], ttl: Option<u64>) -> Result<(), crate::ModuleError> {
         let key_bytes = KSBHBytes::from_slice(key.as_bytes());
-        let value_bytes = KSBHBytes::from_slice(data);
+        let val_bytes = KSBHBytes::from_slice(value);
+        let mod_name = KSBHBytes::from_slice(self.handle.module_name.as_bytes());
         let ttl = ttl.unwrap_or(0);
 
-        match unsafe { (self.shared_set)(KSBHHostCtxHandle { inner: self.ctx_handle }, key_bytes, value_bytes, ttl) } {
+        let result = unsafe {
+            (self.handle.set_fn)(
+                ksbh_modules_abi::types::KSBHHostCtxHandle {
+                    inner: self.handle.ctx_handle,
+                },
+                self.scope,
+                mod_name,
+                key_bytes,
+                val_bytes,
+                ttl,
+            )
+        };
+
+        match result {
             KSBHHostFnReturn::Success => Ok(()),
-            KSBHHostFnReturn::BadArgument => Err(crate::ModuleError::abi("invalid argument for shared session set")),
-            other => Err(crate::ModuleError::abi(format!(
-                "shared session set failed: {:?}", other
-            ))),
+            _ => Err(crate::ModuleError::host("storage set failed")),
+        }
+    }
+
+    pub fn delete(&self, key: &str) -> Result<(), crate::ModuleError> {
+        let key_bytes = KSBHBytes::from_slice(key.as_bytes());
+        let mod_name = KSBHBytes::from_slice(self.handle.module_name.as_bytes());
+
+        let result = unsafe {
+            (self.handle.delete_fn)(
+                ksbh_modules_abi::types::KSBHHostCtxHandle {
+                    inner: self.handle.ctx_handle,
+                },
+                self.scope,
+                mod_name,
+                key_bytes,
+            )
+        };
+
+        match result {
+            KSBHHostFnReturn::Success => Ok(()),
+            _ => Err(crate::ModuleError::host("storage delete failed")),
         }
     }
 }

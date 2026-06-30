@@ -26,6 +26,10 @@ build_args=(
   --tag "${image_name}"
 )
 
+if [ -n "${KSBH_RELEASE_IMAGE_PLATFORM:-}" ]; then
+  build_args+=(--platform "${KSBH_RELEASE_IMAGE_PLATFORM}")
+fi
+
 if [ -n "${KSBH_RELEASE_BUILDER_IMAGE:-}" ]; then
   build_args+=(--build-arg "RELEASE_BUILDER_IMAGE=${KSBH_RELEASE_BUILDER_IMAGE}")
 fi
@@ -56,8 +60,11 @@ fi
 build_args+=(--build-context "host-registry=${cargo_registry_context}")
 
 # sccache: when the caller has sccache + AWS creds in env, expose them to the
-# build as a secret so the Dockerfile can use them as RUSTC_WRAPPER. When the
-# caller didn't set these (developer build), the Dockerfile skips sccache.
+# build as a secret so the Dockerfile can use them as RUSTC_WRAPPER (S3 path).
+# When the caller didn't set these (local developer build), the Dockerfile
+# falls through to the local-disk sccache path if sccache is on PATH inside
+# the container and the buildx cache mount at /root/.cache/sccache is
+# available. When neither applies, the Dockerfile runs cold.
 sccache_env_file=""
 if [ -n "${SCCACHE_BUCKET:-}" ] && [ -n "${AWS_ACCESS_KEY_ID:-}" ] && [ -n "${AWS_SECRET_ACCESS_KEY:-}" ]; then
   sccache_env_file="$(mktemp)"

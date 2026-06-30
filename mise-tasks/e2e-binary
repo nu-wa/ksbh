@@ -26,7 +26,12 @@ if [ "${KSBH_CI_USE_PREBUILT:-false}" = "true" ]; then
   fi
   chmod +x "${KSBH_E2E_BIN}" || true
 
-  for test_name in binary_baseline_e2e binary_static_content_e2e binary_upstream_errors_e2e; do
+  for test_name in \
+    binary_baseline_e2e \
+    binary_static_content_e2e \
+    binary_concurrent_connections_e2e \
+    binary_upstream_errors_e2e
+  do
     test_bin="$(resolve_test_binary "${deps_dir}" "${test_name}")"
     if [ -z "${test_bin}" ]; then
       echo "prebuilt test binary not found for ${test_name} in ${deps_dir}" >&2
@@ -37,14 +42,15 @@ if [ "${KSBH_CI_USE_PREBUILT:-false}" = "true" ]; then
   done
 else
   echo "building ksbh binary for direct-binary e2e"
-  cargo build --manifest-path crates/Cargo.toml -p ksbh
+  env -u RUSTC_WRAPPER cargo build --manifest-path crates/Cargo.toml -p ksbh
 
   echo "running direct-binary integration tests"
-  cargo test \
+  env -u RUSTC_WRAPPER cargo test \
     --manifest-path crates/Cargo.toml \
     -p tests \
     --test binary_baseline_e2e \
     --test binary_static_content_e2e \
+    --test binary_concurrent_connections_e2e \
     --test binary_upstream_errors_e2e \
     -- \
     --nocapture \

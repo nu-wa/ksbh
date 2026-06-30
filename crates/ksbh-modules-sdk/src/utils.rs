@@ -6,6 +6,17 @@ pub fn abi_bytes_slice_to_sdk<'ctx>(value: &'ctx KSBHBytes) -> anyhow::Result<&'
     Ok(value.as_slice())
 }
 
+pub fn abi_config_blob_to_hashmap<'ctx>(
+    ptr: *const u8,
+    len: usize,
+) -> anyhow::Result<HashMap<&'ctx str, &'ctx str>> {
+    use ksbh_modules_abi::convert;
+    unsafe {
+        let blob = ::std::slice::from_raw_parts(ptr, len);
+        Ok(convert::decode_config_blob(blob).unwrap_or_default())
+    }
+}
+
 pub fn abi_string_to_sdk<'ctx>(value: &'ctx KSBHString) -> anyhow::Result<&'ctx str> {
     Ok(value.as_str())
 }

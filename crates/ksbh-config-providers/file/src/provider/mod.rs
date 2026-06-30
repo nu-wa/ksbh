@@ -1,17 +1,17 @@
 use ksbh_core::routing::{
-    Backend, HostRules, IngressData, IngressRule, IngressRecipe, ModuleData, PathType, TlsData,
+    Backend, HostRules, IngressData, IngressRecipe, IngressRule, ModuleData, PathType, TlsData,
 };
-use ksbh_types::KsbhStr;
+use ksbh_types::{KsbhHashMap, KsbhPathBuf, KsbhStr};
 
 #[derive(Debug, Clone)]
 pub struct FileProvider {
-    pub config_path: ::std::path::PathBuf,
+    pub config_path: KsbhPathBuf,
 }
 
 impl FileProvider {
     pub fn new(p: &str) -> Self {
         Self {
-            config_path: ::std::path::PathBuf::from(p),
+            config_path: KsbhPathBuf::from(p),
         }
     }
 
@@ -38,14 +38,11 @@ impl FileProvider {
     }
 }
 
-fn build_module_data(
-    module: &crate::config::modules::FileConfigModules,
-) -> ModuleData {
-    let mut mod_config: hashbrown::HashMap<ksbh_types::KsbhStr, ksbh_types::KsbhStr> =
-        hashbrown::HashMap::new();
+fn build_module_data(module: &crate::config::modules::FileConfigModules) -> ModuleData {
+    let mut mod_config: KsbhHashMap<ksbh_types::KsbhStr, ksbh_types::KsbhStr> = KsbhHashMap::new();
 
     for (k, v) in &module.config {
-        let value = KsbhStr::new({
+        let value = KsbhStr::from({
             if let Some(value) = v.strip_prefix('$')
                 && let Ok(env_value) = ksbh_core::utils::get_env_prefer_file(value)
             {
@@ -55,16 +52,17 @@ fn build_module_data(
             }
         });
 
-        mod_config.insert(KsbhStr::new(k), value);
+        mod_config.insert(KsbhStr::from(k.as_str()), value);
     }
 
-    let mod_config = ::std::sync::Arc::new(mod_config);
+    let mod_config = ::std::sync::Arc::new(mod_config).into();
 
     let mod_spec = ksbh_core::modules::ModuleConfigurationSpec {
         config: None,
         global: module.global,
         name: module.name.clone(),
         requires_body: module.requires_body,
+        namespace_selector: None,
         secret_ref: None,
         r#type: module.r#type.to_owned(),
         weight: module.weight,
@@ -120,7 +118,7 @@ fn build_ingress_data(
             "service" => {
                 if let Some(ref svc) = path.service {
                     Backend::Upstream {
-                        name: KsbhStr::new(&svc.name),
+                        name: KsbhStr::from(svc.name.as_str()),
                         port: svc.port,
                     }
                 } else {
@@ -177,15 +175,17 @@ fn build_ingress_data(
 
     IngressData {
         name: ingress.name.clone(),
+        namespace: "default".to_string(),
         hosts: vec![HostRules {
             host: ingress.host.clone(),
-            rules,
-        }],
-        tls: tls_entries,
-        attached_modules: ingress.modules.clone(),
-        excluded_modules: ingress.excluded_modules.clone(),
+            rules: rules.into(),
+        }]
+        .into(),
+        tls: tls_entries.into(),
+        attached_modules: ingress.modules.clone().into(),
+        excluded_modules: ingress.excluded_modules.clone().into(),
         peer_options,
-        modules,
+        modules: modules.into(),
     }
 }
 
@@ -193,8 +193,8 @@ fn build_ingress_data(
 impl ksbh_core::config_provider::ConfigProvider for FileProvider {
     async fn emit(
         &self,
-        router: &mut ksbh_core::routing::RouterWriter,
-        certs: &mut ksbh_core::certs::CertsWriter,
+        router: ksbh_core::KsbhArc<dyn ksbh_core::traits::RouterWrite>,
+        certs: ksbh_core::KsbhArc<dyn ksbh_core::traits::CertsWrite>,
         shutdown: pingora_core::server::ShutdownWatch,
     ) -> Result<(), ksbh_core::config_provider::ConfigProviderError> {
         let target_filename = self
@@ -207,12 +207,9 @@ impl ksbh_core::config_provider::ConfigProvider for FileProvider {
             .config_path
             .parent()
             .map(|p| p.to_path_buf())
-            .unwrap_or_else(|| ::std::path::PathBuf::from("."));
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
 
         let watch_path = parent.clone();
-
-        let router = router.clone();
-        let certs = certs.clone();
 
         let path = self.config_path.clone();
         let target_filename_entry = target_filename.clone();
@@ -221,8 +218,8 @@ impl ksbh_core::config_provider::ConfigProvider for FileProvider {
         let entry_fn = move |entry: ksbh_core::walkdir::DirEntry| {
             let path = path.clone();
             let target_filename = target_filename_entry.clone();
-            let mut router = router_entry.clone();
-            let mut certs = certs_entry.clone();
+            let router = router_entry.clone();
+            let certs = certs_entry.clone();
             async move {
                 let _ = target_filename;
                 if entry.path() == path.as_path() {
@@ -234,8 +231,7 @@ impl ksbh_core::config_provider::ConfigProvider for FileProvider {
                         }
                     };
                     for ingress in &data {
-                        if let Err(e) = IngressRecipe::emit(ingress, &mut router, &mut certs).await
-                        {
+                        if let Err(e) = IngressRecipe::emit(ingress, &*router, &*certs).await {
                             tracing::error!("Failed to emit ingress '{}': {e}", ingress.name);
                         }
                     }
@@ -249,8 +245,8 @@ impl ksbh_core::config_provider::ConfigProvider for FileProvider {
         let notify_fn = move |event: ksbh_core::notify::Event| {
             let path = path.clone();
             let target_filename = target_filename.clone();
-            let mut router = router_notify.clone();
-            let mut certs = certs_notify.clone();
+            let router = router_notify.clone();
+            let certs = certs_notify.clone();
             async move {
                 let event_targets_target = !target_filename.is_empty()
                     && event.paths.iter().any(|p| {
@@ -269,7 +265,7 @@ impl ksbh_core::config_provider::ConfigProvider for FileProvider {
                     }
                 };
                 for ingress in &data {
-                    if let Err(e) = IngressRecipe::emit(ingress, &mut router, &mut certs).await {
+                    if let Err(e) = IngressRecipe::emit(ingress, &*router, &*certs).await {
                         tracing::error!("Failed to emit ingress '{}': {e}", ingress.name);
                     }
                 }
@@ -326,14 +322,11 @@ ingresses:
 
         use ksbh_core::config_provider::ConfigProvider;
 
-        let mut router_writer = router_writer;
-        let mut certs_writer = certs_writer;
-
         let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
 
         let emit_handle = tokio::spawn(async move {
             file_config_provider
-                .emit(&mut router_writer, &mut certs_writer, shutdown_rx)
+                .emit(router_writer, certs_writer, shutdown_rx)
                 .await
         });
 

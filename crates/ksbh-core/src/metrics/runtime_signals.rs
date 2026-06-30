@@ -172,6 +172,31 @@ impl RuntimeSignals {
     }
 }
 
+/// Read/write access to the proxy's runtime counters. Production code uses
+/// the [`RuntimeSignals`] adapter (one global instance behind a `LazyLock`).
+/// Tests + bench inject a fake.
+pub trait RuntimeSignalReader: Send + Sync {
+    fn request_started(&self);
+    fn request_finished(&self);
+    fn observe_completion(&self, status: http::StatusCode);
+    fn get(&self, kind: ksbh_modules_abi::functions::KSBHHostSignalKind) -> u64;
+}
+
+impl RuntimeSignalReader for RuntimeSignals {
+    fn request_started(&self) {
+        RuntimeSignals::request_started(self);
+    }
+    fn request_finished(&self) {
+        RuntimeSignals::request_finished(self);
+    }
+    fn observe_completion(&self, status: http::StatusCode) {
+        RuntimeSignals::observe_completion(self, status);
+    }
+    fn get(&self, kind: ksbh_modules_abi::functions::KSBHHostSignalKind) -> u64 {
+        RuntimeSignals::get(self, kind)
+    }
+}
+
 pub static RUNTIME_SIGNALS: LazyLock<RuntimeSignals> = LazyLock::new(RuntimeSignals::new);
 
 fn current_unix_seconds() -> u64 {
@@ -184,6 +209,54 @@ fn current_unix_seconds() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// Fake signals for unit tests + bench. Counts start/finish events
+    /// and records the status of every completion.
+    struct FakeSignals {
+        in_flight: AtomicU64,
+        completions: Mutex<Vec<http::StatusCode>>,
+    }
+
+    impl FakeSignals {
+        fn new() -> Self {
+            Self {
+                in_flight: AtomicU64::new(0),
+                completions: Mutex::new(Vec::new()),
+            }
+        }
+    }
+
+    impl RuntimeSignalReader for FakeSignals {
+        fn request_started(&self) {
+            self.in_flight.fetch_add(1, Ordering::Relaxed);
+        }
+        fn request_finished(&self) {
+            self.in_flight.fetch_sub(1, Ordering::Relaxed);
+        }
+        fn observe_completion(&self, status: http::StatusCode) {
+            self.completions.lock().unwrap().push(status);
+        }
+        fn get(&self, _kind: ksbh_modules_abi::functions::KSBHHostSignalKind) -> u64 {
+            0
+        }
+    }
+
+    #[test]
+    fn fake_signals_round_trip() {
+        let fake = FakeSignals::new();
+        let reader: &dyn RuntimeSignalReader = &fake;
+        reader.request_started();
+        reader.observe_completion(http::StatusCode::OK);
+        reader.observe_completion(http::StatusCode::INTERNAL_SERVER_ERROR);
+        reader.request_finished();
+        assert_eq!(
+            reader.get(ksbh_modules_abi::functions::KSBHHostSignalKind::InFlightRequests),
+            0
+        );
+        assert_eq!(fake.completions.lock().unwrap().len(), 2);
+    }
 
     #[test]
     fn tracks_in_flight_requests_and_completion_counts() {

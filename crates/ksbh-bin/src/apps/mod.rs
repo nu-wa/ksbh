@@ -2,20 +2,22 @@ pub(crate) mod error_pages;
 pub(crate) mod healthz;
 pub(crate) mod static_app;
 
+use ksbh_core::KsbhArc;
+
 pub struct StaticHttpApp {
-    healthz: ::std::sync::Arc<healthz::HealthzApp>,
-    error_pages: ::std::sync::Arc<error_pages::ErrorPagesApp>,
-    static_app: ::std::sync::Arc<static_app::StaticApp>,
+    healthz: KsbhArc<healthz::HealthzApp>,
+    error_pages: KsbhArc<error_pages::ErrorPagesApp>,
+    static_app: KsbhArc<static_app::StaticApp>,
 }
 
 impl StaticHttpApp {
     pub fn new(
-        config: ::std::sync::Arc<ksbh_core::Config>,
+        config: KsbhArc<ksbh_core::Config>,
     ) -> Result<Self, error_pages::ErrorPagesAppError> {
         Ok(Self {
-            healthz: ::std::sync::Arc::new(healthz::HealthzApp),
-            error_pages: ::std::sync::Arc::new(error_pages::ErrorPagesApp::new()?),
-            static_app: ::std::sync::Arc::new(static_app::StaticApp::new(config)),
+            healthz: KsbhArc::new(healthz::HealthzApp),
+            error_pages: KsbhArc::new(error_pages::ErrorPagesApp::new()?),
+            static_app: KsbhArc::new(static_app::StaticApp::new(config)),
         })
     }
 }
@@ -132,7 +134,7 @@ impl pingora::apps::HttpServerApp for StaticHttpApp {
 }
 
 pub fn static_http_service(
-    config: ::std::sync::Arc<ksbh_core::Config>,
+    config: KsbhArc<ksbh_core::Config>,
 ) -> pingora::services::listening::Service<StaticHttpApp> {
     pingora::services::listening::Service::new(
         "static_service".to_string(),

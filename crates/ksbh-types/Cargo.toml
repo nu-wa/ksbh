@@ -13,14 +13,15 @@ async-trait = { workspace = true }
 bytes = { workspace = true }
 http = { workspace = true }
 pingora = { workspace = true }
-rkyv = { workspace = true }
 rmp-serde = { workspace = true }
 serde = { workspace = true }
-smol_str = { workspace = true }
 uuid = { workspace = true }
-arc-swap = { workspace = true }
-anyhow = { workspace = true }
 thiserror = { workspace = true }
+dashmap = { workspace = true }
+hashbrown = { workspace = true }
+
+[dependencies.config]
+workspace = true
 
 [dependencies.pingora-http]
 workspace = true

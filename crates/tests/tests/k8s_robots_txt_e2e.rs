@@ -38,7 +38,7 @@ async fn k8s_robots_txt_is_served_when_module_is_attached_to_ingress() {
         &host,
         "e2e-httpbin",
         &[module_name.as_str()],
-        &["robots-txt"],
+        &["multiservice-robots"],
     )
     .await;
 

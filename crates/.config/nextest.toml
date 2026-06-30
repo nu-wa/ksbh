@@ -1,0 +1,90 @@
+[profile.default]
+
+[profile.ci]
+retries = 2
+slow-timeout = "120s"
+failure-output = "immediate-final"
+junit = { path = "junit.xml" }
+
+# Per-binary --test-threads=1 for e2e binaries that bind fixed ports.
+# The 'binary(name)' filter is exact-match (default glob). See nexte.st/docs/filtersets/reference.
+[[profile.ci.overrides]]
+filter = "binary(binary_baseline_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+[[profile.ci.overrides]]
+filter = "binary(binary_oidc_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+[[profile.ci.overrides]]
+filter = "binary(binary_pow_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+[[profile.ci.overrides]]
+filter = "binary(binary_static_content_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+[[profile.ci.overrides]]
+filter = "binary(binary_upstream_errors_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+[[profile.ci.overrides]]
+filter = "binary(cert_rotation_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+[[profile.ci.overrides]]
+filter = "binary(config_reload_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+[[profile.ci.overrides]]
+filter = "binary(k8s_baseline_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+[[profile.ci.overrides]]
+filter = "binary(k8s_http_to_https_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+[[profile.ci.overrides]]
+filter = "binary(k8s_ingress_lifecycle_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+[[profile.ci.overrides]]
+filter = "binary(k8s_pow_http_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+[[profile.ci.overrides]]
+filter = "binary(k8s_robots_txt_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+[[profile.ci.overrides]]
+filter = "binary(k8s_static_content_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+[[profile.ci.overrides]]
+filter = "binary(k8s_trusted_proxies_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+[[profile.ci.overrides]]
+filter = "binary(k8s_websocket_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+[[profile.ci.overrides]]
+filter = "binary(multiservice_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+[[profile.ci.overrides]]
+filter = "binary(tls_file_provider_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+[[profile.ci.overrides]]
+filter = "binary(two_hosts_isolated_e2e)"
+run-extra-args = ["--test-threads", "1"]
+
+# crates/ksbh-core/tests/dynamic_modules_smoke — dlopen loop, needs serial
+[[profile.ci.overrides]]
+filter = "binary(dynamic_modules_smoke)"
+run-extra-args = ["--test-threads", "1"]
+
+# The old ksbh-core integration-test binaries for reputation/runtime-signals
+# were folded back into in-crate unit tests, so there is no live binary target
+# to override here anymore.

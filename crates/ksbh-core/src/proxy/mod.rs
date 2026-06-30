@@ -1,37 +1,36 @@
 use blake3::Hasher as Blake3Hasher;
 
-pub mod pingora_bridge;
 pub mod service;
+pub mod stages;
 pub use service::ProxyService;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DownstreamWebsocket {
-    None,
-    H1Upgrade,
-}
-
-/// Context passed through the entire proxy request lifecycle.
-///
-/// Contains configuration, parsed request data, module metrics, and session state.
 #[derive(Debug)]
 pub struct ProxyContext {
-    pub config: ::std::sync::Arc<crate::config::Config>,
-    pub modules_metrics: Vec<crate::metrics::module_metric::ModuleMetric>,
-    pub valid_request_information: Option<ValidRequestInformation>,
-    pub observed_request: Option<ObservedRequest>,
-    pub routed_request: Option<RoutedRequest>,
+    pub config: crate::KsbhArc<crate::config::Config>,
     pub req_start: ::std::time::Instant,
     pub req_id: uuid::Uuid,
-    pub proxy_decision: Option<ksbh_types::prelude::ProxyDecision>,
-    pub parsed_cookie: Option<crate::cookies::ProxyCookie>,
-    pub needs_session_cookie: bool,
-    pub http_request: Option<ksbh_types::requests::http_request::HttpRequest>,
-    pub downstream_ws_kind: DownstreamWebsocket,
-    pub session_id_bytes: [u8; 16],
-    pub buffered_request_body: Option<bytes::Bytes>,
-    pub fallback_error_page_body: Option<bytes::Bytes>,
-    pub upstream_response_body_seen: bool,
-    pub needs_completion_signal: bool,
+
+    pub observed: Option<ObservedRequest>,
+    pub routed: Option<RoutedRequest>,
+    pub buffered_body: Option<bytes::Bytes>,
+    pub fallback_error_body: Option<bytes::Bytes>,
+
+    pub metrics: crate::KsbhVec<crate::metrics::module_metric::ModuleMetric>,
+}
+
+impl ProxyContext {
+    pub fn new(config: crate::KsbhArc<crate::config::Config>) -> Self {
+        Self {
+            config,
+            req_start: ::std::time::Instant::now(),
+            req_id: uuid::Uuid::new_v4(),
+            observed: None,
+            routed: None,
+            buffered_body: None,
+            fallback_error_body: None,
+            metrics: Vec::new().into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, serde::Deserialize, serde::Serialize)]
@@ -39,51 +38,14 @@ pub struct ProxySession {
     pub id: uuid::Uuid,
 }
 
-impl ProxyContext {
-    pub fn new(config: ::std::sync::Arc<crate::config::Config>) -> Self {
-        Self {
-            config,
-            modules_metrics: Vec::new(),
-            valid_request_information: None,
-            observed_request: None,
-            routed_request: None,
-            req_start: ::std::time::Instant::now(),
-            req_id: uuid::Uuid::new_v4(),
-            proxy_decision: None,
-            parsed_cookie: None,
-            needs_session_cookie: false,
-            http_request: None,
-            downstream_ws_kind: DownstreamWebsocket::None,
-            session_id_bytes: [0u8; 16],
-            buffered_request_body: None,
-            fallback_error_page_body: None,
-            upstream_response_body_seen: false,
-            needs_completion_signal: false,
-        }
-    }
-}
-
-impl Drop for ProxyContext {
-    fn drop(&mut self) {
-        if self.needs_completion_signal {
-            crate::metrics::runtime_signals::RUNTIME_SIGNALS.request_finished();
-            self.needs_completion_signal = false;
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
-/// Fully validated request information after routing has matched a destination.
-///
-/// Unlike `PartialRequestInformation`, this struct includes the resolved routing
-/// destination (`req_match`), the session identifier, and a shared config Arc.
 pub struct ValidRequestInformation {
     pub scheme: http::uri::Scheme,
-    pub host: smol_str::SmolStr,
+    pub host: ksbh_types::KsbhStr,
     pub path: ksbh_types::KsbhStr,
     pub method: http::Method,
     pub client_information: PartialClientInformation,
-    pub config: ::std::sync::Arc<crate::config::Config>,
+    pub config: crate::KsbhArc<crate::config::Config>,
     pub req_match: crate::routing::RequestMatch,
     pub session_id: uuid::Uuid,
 }
@@ -95,7 +57,6 @@ pub struct PartialRequestInformation {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-/// Request-scoped client identity captured before routing.
 pub struct ClientInformation {
     pub ip: ::std::net::IpAddr,
     pub header_hash: [u8; 32],
@@ -108,6 +69,7 @@ pub struct ObservedRequest {
     pub started_at: ::std::time::Instant,
     pub client: ClientInformation,
     pub session_id: uuid::Uuid,
+    pub has_session: bool,
     pub http_request: ksbh_types::requests::http_request::HttpRequest,
     pub is_websocket_handshake: bool,
 }
@@ -115,6 +77,12 @@ pub struct ObservedRequest {
 #[derive(Debug, Clone)]
 pub struct RoutedRequest {
     pub route_match: crate::routing::RequestMatch,
+    pub scheme: http::uri::Scheme,
+    pub host: ksbh_types::KsbhStr,
+    pub path: ksbh_types::KsbhStr,
+    pub method: http::Method,
+    pub client_info: PartialClientInformation,
+    pub session_id: uuid::Uuid,
 }
 
 #[derive(Debug, Hash, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -127,11 +95,11 @@ impl ValidRequestInformation {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         scheme: http::uri::Scheme,
-        host: smol_str::SmolStr,
+        host: ksbh_types::KsbhStr,
         path: ksbh_types::KsbhStr,
         method: http::Method,
         client_information: PartialClientInformation,
-        config: ::std::sync::Arc<crate::config::Config>,
+        config: crate::KsbhArc<crate::config::Config>,
         req_match: crate::routing::RequestMatch,
         session_id: uuid::Uuid,
     ) -> Self {
@@ -149,39 +117,30 @@ impl ValidRequestInformation {
 }
 
 impl PartialClientInformation {
-    pub fn new_from_session(
-        session: &dyn ksbh_types::prelude::ProxyProviderSession,
-        config: &crate::Config,
-    ) -> Option<Self> {
-        let trust_forwarded_headers = config.trusts_forwarded_headers_from(session.client_addr());
-        Some(Self {
-            ip: crate::utils::get_client_ip_from_session(session, trust_forwarded_headers)?,
-            user_agent: match session
-                .header_map()
-                .get(http::header::USER_AGENT)
-                .map(|ua| ua.to_str().ok())
-            {
-                Some(ua) => ua.map(ksbh_types::KsbhStr::new),
-                None => None,
-            },
-        })
+    pub fn new(ip: ::std::net::IpAddr) -> Self {
+        Self {
+            ip,
+            user_agent: None,
+        }
     }
 }
 
 impl ClientInformation {
+    pub fn from_headers(ip: ::std::net::IpAddr, headers: &http::HeaderMap) -> Self {
+        Self::from_parts(ip, headers)
+    }
+
     pub fn stable_filtered_header_hash(headers: &http::HeaderMap) -> [u8; 32] {
         let mut normalized_headers = headers
             .iter()
             .filter_map(|(name, value)| {
                 let name = name.as_str().to_ascii_lowercase();
-
                 if Self::is_excluded_identity_header(&name) {
                     return None;
                 }
-
                 Some((name, value.as_bytes().to_vec()))
             })
-            .collect::<Vec<_>>();
+            .collect::<crate::KsbhVec<_>>();
 
         normalized_headers.sort_unstable_by(|(name_a, value_a), (name_b, value_b)| {
             name_a
@@ -191,14 +150,12 @@ impl ClientInformation {
 
         let mut hasher = Blake3Hasher::new();
         hasher.update(b"ksbh:headers");
-
         for (name, value) in normalized_headers {
             hasher.update(name.as_bytes());
             hasher.update(&[0]);
             hasher.update(&value);
             hasher.update(&[0]);
         }
-
         *hasher.finalize().as_bytes()
     }
 
@@ -264,7 +221,6 @@ impl ClientInformation {
     fn reputation_key_from_parts(ip: ::std::net::IpAddr, header_hash: [u8; 32]) -> [u8; 32] {
         let mut hasher = Blake3Hasher::new();
         hasher.update(b"ksbh:reputation:identity");
-
         match ip {
             ::std::net::IpAddr::V4(ipv4) => {
                 hasher.update(&ipv4.octets());
@@ -273,7 +229,6 @@ impl ClientInformation {
                 hasher.update(&ipv6.octets());
             }
         }
-
         hasher.update(&header_hash);
         *hasher.finalize().as_bytes()
     }
@@ -281,7 +236,6 @@ impl ClientInformation {
     fn from_parts(ip: ::std::net::IpAddr, headers: &http::HeaderMap) -> Self {
         let header_hash = Self::stable_filtered_header_hash(headers);
         let reputation_key = Self::reputation_key_from_parts(ip, header_hash);
-
         Self {
             ip,
             header_hash,
@@ -289,13 +243,14 @@ impl ClientInformation {
         }
     }
 
-    pub fn new_from_session(
-        session: &dyn ksbh_types::prelude::ProxyProviderSession,
-        config: &crate::Config,
-    ) -> Option<Self> {
-        let trust_forwarded_headers = config.trusts_forwarded_headers_from(session.client_addr());
-        let ip = crate::utils::get_client_ip_from_session(session, trust_forwarded_headers)?;
-        Some(Self::from_parts(ip, session.header_map()))
+    pub fn from_session(session: &pingora_proxy::Session, config: &crate::Config) -> Option<Self> {
+        let trust = config.trusts_forwarded_headers_from(
+            session
+                .client_addr()
+                .and_then(|a| a.as_inet().map(|i| i.ip())),
+        );
+        let ip = crate::utils::get_client_ip_from_session(session, trust)?;
+        Some(Self::from_parts(ip, &session.req_header().headers))
     }
 }
 
@@ -320,11 +275,9 @@ impl ::std::borrow::Borrow<::std::net::IpAddr> for PartialClientInformation {
 impl ::std::fmt::Display for PartialClientInformation {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.ip)?;
-
         if let Some(ua) = &self.user_agent {
             write!(f, " - {}", ua)?;
         }
-
         Ok(())
     }
 }
@@ -369,7 +322,6 @@ mod tests {
             http::header::AUTHORIZATION,
             http::HeaderValue::from_static("secret-a"),
         );
-
         let mut headers_b = http::HeaderMap::new();
         headers_b.insert(
             http::header::AUTHORIZATION,
@@ -381,7 +333,6 @@ mod tests {
             http::HeaderValue::from_static("session=b"),
         );
         headers_b.insert("x-stable", http::HeaderValue::from_static("alpha"));
-
         assert_eq!(
             ClientInformation::stable_filtered_header_hash(&headers_a),
             ClientInformation::stable_filtered_header_hash(&headers_b)
@@ -396,14 +347,12 @@ mod tests {
             http::header::AUTHORIZATION,
             http::HeaderValue::from_static("one"),
         );
-
         let mut headers_b = http::HeaderMap::new();
         headers_b.insert("x-stable", http::HeaderValue::from_static("alpha"));
         headers_b.insert(
             http::header::AUTHORIZATION,
             http::HeaderValue::from_static("two"),
         );
-
         assert_eq!(
             ClientInformation::stable_filtered_header_hash(&headers_a),
             ClientInformation::stable_filtered_header_hash(&headers_b)
@@ -414,10 +363,8 @@ mod tests {
     fn stable_filtered_header_hash_changes_when_included_header_changes() {
         let mut headers_a = http::HeaderMap::new();
         headers_a.insert("x-stable", http::HeaderValue::from_static("alpha"));
-
         let mut headers_b = http::HeaderMap::new();
         headers_b.insert("x-stable", http::HeaderValue::from_static("bravo"));
-
         assert_ne!(
             ClientInformation::stable_filtered_header_hash(&headers_a),
             ClientInformation::stable_filtered_header_hash(&headers_b)
@@ -429,12 +376,10 @@ mod tests {
         let mut headers = http::HeaderMap::new();
         headers.insert("x-stable", http::HeaderValue::from_static("alpha"));
         headers.insert("x-noisy", http::HeaderValue::from_static("ignored"));
-
         let client_a =
             ClientInformation::from_parts(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 10)), &headers);
         let client_b =
             ClientInformation::from_parts(IpAddr::V4(Ipv4Addr::new(192, 0, 2, 11)), &headers);
-
         assert_eq!(client_a.header_hash, client_b.header_hash);
         assert_ne!(client_a.reputation_key, client_b.reputation_key);
     }

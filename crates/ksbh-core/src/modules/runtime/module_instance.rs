@@ -1,9 +1,6 @@
 use ksbh_modules_abi::{
     functions::{ModuleFnFreeModuleResponse, ModuleFnGetDescriptor, ModuleFnHandleRequest},
-    prelude::{
-        KSBH_ABI_VERSION, KSBH_MAGIC, KSBHModuleKind, KSBHModuleStage, ModuleContext,
-        ModuleResponse,
-    },
+    prelude::{KSBH_ABI_VERSION, KSBH_MAGIC, KSBHModuleStage, ModuleContext, ModuleResponse},
 };
 
 /// Errors that can occur when loading or invoking a module instance.
@@ -33,9 +30,9 @@ pub struct ModuleInstance {
     _library: libloading::Library,
     pub handle_request_fn: ModuleFnHandleRequest,
     pub free_module_response_fn: ModuleFnFreeModuleResponse,
-    pub registered_stages: Vec<KSBHModuleStage>,
-    pub(super) file_name: ::std::sync::Arc<str>,
-    pub(super) mod_type: crate::modules::ModuleConfigurationType,
+    pub registered_stages: crate::KsbhVec<KSBHModuleStage>,
+    pub(super) file_name: crate::KsbhArc<str>,
+    pub(super) mod_type: String,
 }
 
 impl ModuleInstance {
@@ -75,33 +72,26 @@ impl ModuleInstance {
             .into());
         }
 
-        let mod_type = match module_descriptor.info.kind {
-            KSBHModuleKind::OIDC => crate::modules::ModuleConfigurationType::OIDC,
-            KSBHModuleKind::POW => crate::modules::ModuleConfigurationType::POW,
-            KSBHModuleKind::RateLimit => crate::modules::ModuleConfigurationType::RateLimit,
-            KSBHModuleKind::Robots => crate::modules::ModuleConfigurationType::RobotsDotTXT,
-            KSBHModuleKind::HttpToHttps => crate::modules::ModuleConfigurationType::HttpToHttps,
-            KSBHModuleKind::Custom => {
-                let mod_name_bytes = unsafe {
-                    std::slice::from_raw_parts(
-                        module_descriptor.info.name.inner.ptr,
-                        module_descriptor.info.name.inner.len,
-                    )
-                };
+        let mod_type = {
+            let name_bytes = unsafe {
+                std::slice::from_raw_parts(
+                    module_descriptor.info.name.inner.ptr,
+                    module_descriptor.info.name.inner.len,
+                )
+            };
 
-                let mod_name = std::str::from_utf8(mod_name_bytes)
-                    .map_err(|e| ModuleInstanceError::InvalidDescriptor(e.to_string()))?;
+            let mod_name = std::str::from_utf8(name_bytes)
+                .map_err(|e| ModuleInstanceError::InvalidDescriptor(e.to_string()))?;
 
-                if mod_name.is_empty() {
-                    return Err(ModuleInstanceError::InvalidDescriptor(
-                        "custom module kind requires non-empty name".into(),
-                    ));
-                }
-                crate::modules::ModuleConfigurationType::Custom(mod_name.to_string())
+            if mod_name.is_empty() {
+                return Err(ModuleInstanceError::InvalidDescriptor(
+                    "module name must not be empty".into(),
+                ));
             }
+            mod_name.to_string()
         };
 
-        let mut registered_stages: Vec<KSBHModuleStage> = vec![];
+        let mut registered_stages: crate::KsbhVec<KSBHModuleStage> = vec![].into();
 
         unsafe {
             let mod_stages = ::std::slice::from_raw_parts(
@@ -117,7 +107,9 @@ impl ModuleInstance {
         Ok(Self {
             _library: lib,
             registered_stages,
-            file_name: path_ref.to_string_lossy().into(),
+            file_name: crate::KsbhArc::from(std::sync::Arc::from(
+                path_ref.to_string_lossy().as_ref(),
+            )),
             free_module_response_fn: module_descriptor.free_module_response_fn,
             handle_request_fn: module_descriptor.handle_request_fn,
             mod_type,

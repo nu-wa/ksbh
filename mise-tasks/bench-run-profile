@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Run a single scenario against the profiling ksbh image.
+# Usage: mise run bench:profile:run <scenario>
+set -euo pipefail
+
+SCENARIO="${1:-}"
+if [[ -z "${SCENARIO}" ]]; then
+  echo "usage: bench:profile:run <scenario>" >&2
+  exit 2
+fi
+
+# shellcheck source=lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+exec "$(resolve_bench_bin)" run-scenario "${SCENARIO}" --mode ksbh-profile --out bench/profile/results

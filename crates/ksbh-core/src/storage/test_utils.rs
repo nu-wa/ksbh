@@ -15,11 +15,11 @@ impl MockSessionStore {
     }
 
     pub async fn get(&self, key: &ModuleSessionKey) -> Option<Vec<u8>> {
-        self.inner.get_hot(key).await.map(|entry| entry.inner())
+        self.inner.get_hot(key).map(|entry| entry.inner())
     }
 
     pub async fn insert(&self, key: ModuleSessionKey, value: Vec<u8>, _ttl: u64) {
-        let _ = self.inner.upsert(key, value).await;
+        let _ = self.inner.upsert(key, value);
     }
 
     pub fn inner(&self) -> &RedisHashMap<ModuleSessionKey, Vec<u8>> {

@@ -14,7 +14,18 @@ mkdir -p "$(dirname "${default_tls_cert_file}")"
 mkdir -p "$(dirname "${default_tls_key_file}")"
 
 if [ -d "${builtin_modules_dir}" ]; then
-  find "${builtin_modules_dir}" -maxdepth 1 -type f -name '*.so' -exec cp -n {} "${runtime_modules_dir}/" \;
+  echo "ksbh entrypoint: builtin modules dir = ${builtin_modules_dir} (contents:)"
+  ls -la "${builtin_modules_dir}" || true
+  echo "ksbh entrypoint: runtime modules dir = ${runtime_modules_dir}"
+  if [ -d "${runtime_modules_dir}" ]; then
+    echo "ksbh entrypoint: runtime modules dir contents (before copy):"
+    ls -la "${runtime_modules_dir}" || true
+  fi
+  find "${builtin_modules_dir}" -maxdepth 1 -type f -name '*.so' -exec cp -nv {} "${runtime_modules_dir}/" \;
+  echo "ksbh entrypoint: runtime modules dir contents (after copy):"
+  ls -la "${runtime_modules_dir}" || true
+else
+  echo "ksbh entrypoint: WARNING: builtin modules dir ${builtin_modules_dir} does not exist; no modules will be loaded"
 fi
 
 if [ ! -s "${default_tls_cert_file}" ] || [ ! -s "${default_tls_key_file}" ]; then

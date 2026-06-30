@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cert-rotation-ingress
+  namespace: ksbh
+  labels:
+    test: cert-rotation
+spec:
+  ingressClassName: ksbh
+  tls:
+    - hosts:
+        - cert-rotation.test.local
+      secretName: cert-rotation-tls-cert
+  rules:
+    - host: cert-rotation.test.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: e2e-httpbin
+                port:
+                  number: 80

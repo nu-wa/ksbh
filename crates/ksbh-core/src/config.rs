@@ -23,7 +23,9 @@ pub struct Config {
     #[serde(default)]
     pub performance: ConfigPerformance,
     #[serde(default, deserialize_with = "deserialize_trusted_proxies")]
-    pub trusted_proxies: Vec<ipnet::IpNet>,
+    pub trusted_proxies: crate::KsbhVec<ipnet::IpNet>,
+    #[serde(default)]
+    pub kubernetes: KubernetesConfig,
 }
 
 impl Config {
@@ -56,7 +58,20 @@ impl Config {
         if let Some(url) = &self.redis_url
             && url.trim().is_empty()
         {
-            return Err(crate::config_error::ConfigError::ValidationError("redis_url cannot be empty"));
+            return Err(crate::config_error::ConfigError::Validation(
+                "redis_url cannot be empty".into(),
+            ));
+        }
+
+        if self
+            .kubernetes
+            .namespace
+            .as_deref()
+            .is_some_and(str::is_empty)
+        {
+            return Err(crate::config_error::ConfigError::Validation(
+                "kubernetes.namespace cannot be an empty string; unset the env var for cluster-wide mode".into(),
+            ));
         }
 
         let cookie_key = self.cookie_key.as_ref().ok_or_else(|| {
@@ -66,26 +81,36 @@ impl Config {
         })?;
 
         if cookie_key.trim().is_empty() {
-            return Err(crate::config_error::ConfigError::ValidationError("cookie_key cannot be empty"));
+            return Err(crate::config_error::ConfigError::Validation(
+                "cookie_key cannot be empty".into(),
+            ));
         }
 
         if crate::cookie::Key::try_from(cookie_key.as_bytes()).is_err() {
-            return Err(crate::config_error::ConfigError::ValidationError(
-                "cookie_key must be at least 64 bytes",
+            return Err(crate::config_error::ConfigError::Validation(
+                "cookie_key must be at least 64 bytes".into(),
             ));
         }
 
         if self.constants.cookie_name.trim().is_empty() {
-            return Err(crate::config_error::ConfigError::ValidationError(
-                "constants.cookie_name cannot be empty",
+            return Err(crate::config_error::ConfigError::Validation(
+                "constants.cookie_name cannot be empty".into(),
             ));
         }
 
-        http::header::HeaderName::from_bytes(self.constants.proxy_header_name.as_bytes())
-            .map_err(|_| crate::config_error::ConfigError::ValidationError("constants.proxy_header_name is invalid"))?;
+        http::header::HeaderName::from_bytes(self.constants.proxy_header_name.as_bytes()).map_err(
+            |_| {
+                crate::config_error::ConfigError::Validation(
+                    "constants.proxy_header_name is invalid".into(),
+                )
+            },
+        )?;
 
-        http::HeaderValue::from_str(&self.constants.proxy_header_value)
-            .map_err(|_| crate::config_error::ConfigError::ValidationError("constants.proxy_header_value is invalid"))?;
+        http::HeaderValue::from_str(&self.constants.proxy_header_value).map_err(|_| {
+            crate::config_error::ConfigError::Validation(
+                "constants.proxy_header_value is invalid".into(),
+            )
+        })?;
 
         Ok(())
     }
@@ -111,14 +136,16 @@ impl Config {
     }
 }
 
-fn deserialize_trusted_proxies<'de, D>(deserializer: D) -> Result<Vec<ipnet::IpNet>, D::Error>
+fn deserialize_trusted_proxies<'de, D>(
+    deserializer: D,
+) -> Result<crate::KsbhVec<ipnet::IpNet>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
     #[derive(serde::Deserialize)]
     #[serde(untagged)]
     enum TrustedProxiesInput {
-        Sequence(Vec<String>),
+        Sequence(crate::KsbhVec<String>),
         IndexedMap(::std::collections::BTreeMap<String, String>),
     }
 
@@ -204,7 +231,9 @@ trusted_proxies:
             url_paths: crate::config_types::ConfigURLPaths::default(),
             threads: 8,
             performance: crate::config_types::ConfigPerformance::default(),
-            trusted_proxies: vec!["10.0.0.0/8".parse().expect("parse trusted proxy network")],
+            trusted_proxies: vec!["10.0.0.0/8".parse().expect("parse trusted proxy network")]
+                .into(),
+            kubernetes: crate::config_types::KubernetesConfig::default(),
         };
 
         assert!(cfg.trusts_forwarded_headers_from(Some(

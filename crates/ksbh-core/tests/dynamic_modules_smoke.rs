@@ -1,7 +1,8 @@
 use libloading::{Library, Symbol};
 use std::env;
 
-type FnGetDescriptor = unsafe extern "C" fn() -> ksbh_modules_abi::module_descriptor::ModuleDescriptor;
+type FnGetDescriptor =
+    unsafe extern "C" fn() -> ksbh_modules_abi::module_descriptor::ModuleDescriptor;
 
 fn module_library_extension() -> &'static str {
     if cfg!(target_os = "macos") {
@@ -23,7 +24,14 @@ fn resolve_module_dir() -> std::path::PathBuf {
         .parent()
         .and_then(|p| p.parent())
         .map(|p| p.join("crates").join("target").join("debug"))
-        .unwrap_or_else(|| manifest_dir.join("..").join("..").join("crates").join("target").join("debug"))
+        .unwrap_or_else(|| {
+            manifest_dir
+                .join("..")
+                .join("..")
+                .join("crates")
+                .join("target")
+                .join("debug")
+        })
 }
 
 fn load_and_validate(lib_path: &std::path::Path) {
@@ -33,7 +41,12 @@ fn load_and_validate(lib_path: &std::path::Path) {
 
     // Get the module_descriptor symbol
     let descriptor_fn: Symbol<FnGetDescriptor> = unsafe { lib.get(b"module_descriptor") }
-        .unwrap_or_else(|e| panic!("failed to get 'module_descriptor' symbol from {:?}: {e}", lib_path));
+        .unwrap_or_else(|e| {
+            panic!(
+                "failed to get 'module_descriptor' symbol from {:?}: {e}",
+                lib_path
+            )
+        });
 
     let descriptor = unsafe { descriptor_fn() };
 
@@ -49,7 +62,9 @@ fn load_and_validate(lib_path: &std::path::Path) {
 
     // Validate ABI version compatibility
     assert!(
-        descriptor.abi_version.is_compatible_with_host(ksbh_modules_abi::version::KSBH_ABI_VERSION),
+        descriptor
+            .abi_version
+            .is_compatible_with_host(ksbh_modules_abi::version::KSBH_ABI_VERSION),
         "ABI version incompatible for {:?}: module={:?}, host={:?}",
         lib_path,
         descriptor.abi_version,
@@ -80,14 +95,20 @@ fn load_and_validate(lib_path: &std::path::Path) {
 
     // Call handle_request with null context → should return null (no crash)
     let module_response = unsafe {
-        (descriptor.handle_request_fn)(ksbh_modules_abi::types::KSBHModuleStage::Request, std::ptr::null())
+        (descriptor.handle_request_fn)(
+            ksbh_modules_abi::types::KSBHModuleStage::Request,
+            std::ptr::null(),
+        )
     };
 
     // If a response was returned despite null ctx, free it
     if !module_response.is_null() {
         unsafe {
             // Pass null ctx - free_module_response ignores ctx anyway
-            (descriptor.free_module_response_fn)(std::ptr::null(), module_response as *mut ksbh_modules_abi::types::ModuleResponse);
+            (descriptor.free_module_response_fn)(
+                std::ptr::null(),
+                module_response as *mut ksbh_modules_abi::types::ModuleResponse,
+            );
         }
     }
 
@@ -169,7 +190,11 @@ fn single_module_httptohttps_validates() {
     let module_dir = resolve_module_dir();
     let ext = module_library_extension();
     let lib_path = module_dir.join(format!("libhttp_to_https.{ext}"));
-    assert!(lib_path.exists(), "http_to_https module not found at {:?}", lib_path);
+    assert!(
+        lib_path.exists(),
+        "http_to_https module not found at {:?}",
+        lib_path
+    );
     load_and_validate(&lib_path);
 }
 
@@ -178,7 +203,11 @@ fn single_module_ratelimit_validates() {
     let module_dir = resolve_module_dir();
     let ext = module_library_extension();
     let lib_path = module_dir.join(format!("librate_limit.{ext}"));
-    assert!(lib_path.exists(), "rate_limit module not found at {:?}", lib_path);
+    assert!(
+        lib_path.exists(),
+        "rate_limit module not found at {:?}",
+        lib_path
+    );
     load_and_validate(&lib_path);
 }
 
@@ -187,6 +216,10 @@ fn single_module_robotstxt_validates() {
     let module_dir = resolve_module_dir();
     let ext = module_library_extension();
     let lib_path = module_dir.join(format!("librobots_txt.{ext}"));
-    assert!(lib_path.exists(), "robots_txt module not found at {:?}", lib_path);
+    assert!(
+        lib_path.exists(),
+        "robots_txt module not found at {:?}",
+        lib_path
+    );
     load_and_validate(&lib_path);
 }

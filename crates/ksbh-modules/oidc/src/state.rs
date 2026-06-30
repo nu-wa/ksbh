@@ -26,7 +26,9 @@ impl Default for OidcSessionData {
     }
 }
 
-pub fn load(ctx: &ksbh_modules_sdk::ModuleContext<'_>) -> Result<OidcSessionData, ksbh_modules_sdk::ModuleError> {
+pub fn load(
+    ctx: &ksbh_modules_sdk::ModuleContext<'_>,
+) -> Result<OidcSessionData, ksbh_modules_sdk::ModuleError> {
     let Some(bytes) = ctx.session_get(MODULE_NAME)? else {
         return Ok(OidcSessionData::default());
     };

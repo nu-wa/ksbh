@@ -13,7 +13,7 @@ pub struct RequestMetrics {
     pub request_information: crate::proxy::ValidRequestInformation,
     pub status_code: http::StatusCode,
     pub req_time: f64,
-    pub modules: Vec<module_metric::ModuleMetric>,
+    pub modules: crate::KsbhVec<module_metric::ModuleMetric>,
 }
 
 #[derive(Debug)]
@@ -21,13 +21,13 @@ pub struct Metrics;
 
 #[derive(Debug, Clone)]
 pub struct MetricsWriter {
-    metrics: ::std::sync::Arc<Metrics>,
+    metrics: crate::KsbhArc<Metrics>,
 }
 
 impl RequestMetrics {
     pub fn new(
         request_information: crate::proxy::ValidRequestInformation,
-        modules: Vec<module_metric::ModuleMetric>,
+        modules: crate::KsbhVec<module_metric::ModuleMetric>,
         status_code: http::StatusCode,
         req_time: f64,
     ) -> Self {
@@ -68,8 +68,8 @@ impl RequestMetrics {
     }
 
     pub fn observe_prometheus(&self) {
-        let host_str = self.request_information.host.as_str();
-        let path_str = self.request_information.path.as_str();
+        let host_str = &*self.request_information.host;
+        let path_str = &*self.request_information.path;
         let method_str = self.request_information.method.to_string();
         let status_str = self.status_code.to_string();
         let destination_str = format!("{:?}", self.request_information.req_match.destination);
@@ -101,8 +101,9 @@ impl RequestMetrics {
         for module in &self.modules {
             let global = format!("{}", module.global);
             let module_replied = module.module_replied.to_string();
+            let stage = module_metric::stage_label(module.stage);
             prom::MODULE_EXEC_TIME
-                .with_label_values(&[module.name.as_str(), &global, &module_replied])
+                .with_label_values(&[&*module.name, &global, &module_replied, stage])
                 .observe(module.exec_time);
         }
     }
@@ -149,7 +150,7 @@ impl Metrics {
     /// Creates a MetricsWriter backed by the core metrics subsystem.
     pub fn create() -> MetricsWriter {
         MetricsWriter {
-            metrics: ::std::sync::Arc::new(Metrics::new()),
+            metrics: ::std::sync::Arc::new(Metrics::new()).into(),
         }
     }
 
@@ -168,4 +169,9 @@ impl MetricsWriter {
     pub async fn log_request(&self, http_request: RequestMetrics) {
         self.metrics.log_request(http_request).await;
     }
+}
+
+#[cfg(test)]
+mod stage_timer_tests {
+    // (no tests needed for the local StageTimer; integration coverage is via e2e)
 }

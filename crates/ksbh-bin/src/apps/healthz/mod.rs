@@ -8,11 +8,8 @@ impl HealthzApp {
     ) -> Option<pingora::apps::ReusedHttpStream> {
         let body = b"healthzy";
 
-        let mut response_header = pingora::http::ResponseHeader::build(
-            pingora::http::StatusCode::OK,
-            Some(1),
-        )
-        .ok()?;
+        let mut response_header =
+            pingora::http::ResponseHeader::build(pingora::http::StatusCode::OK, Some(1)).ok()?;
 
         response_header
             .insert_header(http::header::CONTENT_LENGTH, body.len())

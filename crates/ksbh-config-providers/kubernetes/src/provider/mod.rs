@@ -1,18 +1,24 @@
 pub(super) mod controller_error;
 pub(super) mod ingress_controller;
 pub(super) mod module_controller;
+pub(super) mod namespace_controller;
 
-pub struct KubeConfigProvider;
+use ksbh_core::config_types::CrossNamespaceSecretsPolicy;
+
+pub struct KubeConfigProvider(pub Option<String>, pub CrossNamespaceSecretsPolicy);
 
 impl KubeConfigProvider {
-    pub fn new() -> Self {
-        Self
+    pub fn new(
+        namespace: Option<String>,
+        cross_namespace_secrets: CrossNamespaceSecretsPolicy,
+    ) -> Self {
+        Self(namespace, cross_namespace_secrets)
     }
 }
 
 impl Default for KubeConfigProvider {
     fn default() -> Self {
-        Self::new()
+        Self::new(None, CrossNamespaceSecretsPolicy::default())
     }
 }
 
@@ -20,8 +26,8 @@ impl Default for KubeConfigProvider {
 impl ksbh_core::config_provider::ConfigProvider for KubeConfigProvider {
     async fn emit(
         &self,
-        router: &mut ksbh_core::routing::RouterWriter,
-        certs: &mut ksbh_core::certs::CertsWriter,
+        router: ksbh_core::KsbhArc<dyn ksbh_core::traits::RouterWrite>,
+        certs: ksbh_core::KsbhArc<dyn ksbh_core::traits::CertsWrite>,
         shutdown: pingora::server::ShutdownWatch,
     ) -> Result<(), ksbh_core::config_provider::ConfigProviderError> {
         let client = match kube::Client::try_default().await {
@@ -35,13 +41,40 @@ impl ksbh_core::config_provider::ConfigProvider for KubeConfigProvider {
             }
         };
 
+        // Mode B: seed ksbh namespace labels BEFORE spawning any controllers.
+        // This eliminates the window where ingresses reconcile against an
+        // empty ksbh_namespace_labels map. On any seed failure (including
+        // 404 if the namespace does not exist), the pod will not start.
+        if let Some(ns) = &self.0 {
+            let namespace_api =
+                kube::Api::<k8s_openapi::api::core::v1::Namespace>::all(client.clone());
+            let ns_obj = namespace_api.get(ns).await.map_err(|e| {
+                tracing::error!(
+                    "Failed to fetch ksbh namespace '{}' for label seed: {}. Pod will not start. \
+                     Use Mode A (unset config.kubernetes.namespace) if the namespace does not exist.",
+                    ns, e
+                );
+                e
+            })?;
+            let mut labels: ksbh_types::KsbhHashMap<ksbh_types::KsbhStr, ksbh_types::KsbhStr> =
+                ksbh_types::KsbhHashMap::new();
+            for (k, v) in ns_obj.metadata.labels.clone().unwrap_or_default() {
+                labels.insert(ksbh_types::KsbhStr::from(k), ksbh_types::KsbhStr::from(v));
+            }
+            router.update_ksbh_namespace_labels(labels);
+            tracing::info!("Seeded ksbh namespace labels: namespace={}", ns);
+        }
+
         let mut shutdown_rx = shutdown.clone();
         let shutdown_for_modules = shutdown.clone();
         let shutdown_for_ingress = shutdown.clone();
+        let shutdown_for_namespace = shutdown.clone();
 
         let modules_controller = module_controller::ModulesController::new(
             client.clone(),
             router.clone(),
+            self.0.clone(),
+            self.1,
         );
 
         let modules_controller_handle = tokio::spawn(async move {
@@ -52,13 +85,37 @@ impl ksbh_core::config_provider::ConfigProvider for KubeConfigProvider {
             client.clone(),
             certs.clone(),
             router.clone(),
+            self.0.clone(),
         );
 
         let ingress_controller_handle = tokio::spawn(async move {
             let _ = ingress_controller.run(shutdown_for_ingress).await;
         });
 
+        // Mode B: spawn the namespace controller to keep the labels fresh
+        // in response to MODIFIED events on the ksbh's own namespace.
+        let namespace_controller_handle = self.0.as_ref().map(|ns| {
+            let router = router.clone();
+            let client = client.clone();
+            let ns = ns.clone();
+            tokio::spawn(async move {
+                let controller = namespace_controller::NamespaceController::new(
+                    client,
+                    router,
+                    ns,
+                );
+                let _ = controller.run(shutdown_for_namespace).await;
+            })
+        });
+
         tracing::debug!("Started kubernetes controllers");
+
+        let namespace_future = async {
+            match namespace_controller_handle {
+                Some(h) => Some(h.await),
+                None => None,
+            }
+        };
 
         tokio::select! {
             _ = shutdown_rx.changed() => {
@@ -69,6 +126,11 @@ impl ksbh_core::config_provider::ConfigProvider for KubeConfigProvider {
             }
             res = ingress_controller_handle => {
                 tracing::debug!("Ingress controller stopped: {:?}", res);
+            }
+            res = namespace_future => {
+                if let Some(r) = res {
+                    tracing::debug!("Namespace controller stopped: {:?}", r);
+                }
             }
         }
 
@@ -136,12 +198,22 @@ where
         }
     });
 
-    api.patch(
-        &name,
-        &kube::api::PatchParams::default(),
-        &kube::api::Patch::Merge(&patch),
-    )
-    .await?;
-
-    Ok(())
+    match api
+        .patch(
+            &name,
+            &kube::api::PatchParams::default(),
+            &kube::api::Patch::Merge(&patch),
+        )
+        .await
+    {
+        Ok(_) => Ok(()),
+        Err(kube::Error::Api(ae)) if ae.code == 404 => {
+            tracing::debug!(
+                "remove_finalizer: object {} already deleted, treating as success",
+                name
+            );
+            Ok(())
+        }
+        Err(e) => Err(e.into()),
+    }
 }

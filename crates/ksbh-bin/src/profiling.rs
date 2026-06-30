@@ -1,5 +1,6 @@
 pub struct ProfilingHttpApp;
 
+#[cfg(feature = "profiling-pyroscope")]
 pub fn create_pyroscope_agent(
     config: &ksbh_core::config::Config,
 ) -> Option<pyroscope::PyroscopeAgent<pyroscope::pyroscope::PyroscopeAgentRunning>> {
@@ -28,6 +29,7 @@ pub fn create_pyroscope_agent(
     None
 }
 
+#[cfg(feature = "profiling-heap")]
 fn write_resp(
     body: &[u8],
     status: http::StatusCode,
@@ -48,6 +50,7 @@ fn write_resp(
     res.body(body.to_vec()).unwrap()
 }
 
+#[cfg(feature = "profiling-heap")]
 #[async_trait::async_trait]
 impl pingora::apps::http_app::ServeHttp for ProfilingHttpApp {
     async fn response(
@@ -86,6 +89,7 @@ impl pingora::apps::http_app::ServeHttp for ProfilingHttpApp {
     }
 }
 
+#[cfg(feature = "profiling-heap")]
 pub fn profiling_service()
 -> pingora::services::listening::Service<pingora::apps::http_app::HttpServer<ProfilingHttpApp>> {
     let server = pingora::apps::http_app::HttpServer::new_app(ProfilingHttpApp);

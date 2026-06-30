@@ -34,61 +34,13 @@ pub fn get_env_prefer_file(key: &str) -> Result<String, Box<dyn ::std::error::Er
     }
 }
 
-pub fn current_unix_time() -> i64 {
-    ::std::time::SystemTime::now()
-        .duration_since(::std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
-
 pub fn remove_whitespace(s: &mut String) {
     s.retain(|c| !c.is_whitespace());
-}
-
-pub fn remove_whitespace_owned(s: &str) -> String {
-    let mut r = String::from(s);
-
-    remove_whitespace(&mut r);
-
-    r
 }
 
 pub fn create_required_directories(configuration: &crate::Config) -> Result<(), ::std::io::Error> {
     ::std::fs::create_dir_all(&configuration.config_paths.config)?;
     ::std::fs::create_dir_all(&configuration.config_paths.modules)?;
-
-    Ok(())
-}
-
-/// Helper function to recursively watch a directory.
-pub fn watch_directory_files<FnEntry, FnNotify>(
-    path: &::std::path::Path,
-    mut entry_fn: FnEntry,
-    mut notify_fn: FnNotify,
-) -> Result<(), notify::Error>
-where
-    FnEntry: FnMut(&mut walkdir::DirEntry),
-    FnNotify: FnMut(&mut notify::Event),
-{
-    for mut entry in walkdir::WalkDir::new(path)
-        .into_iter()
-        .filter_map(|entry| entry.ok())
-    {
-        entry_fn(&mut entry);
-    }
-
-    let (tx, rx) = ::std::sync::mpsc::channel();
-
-    let mut watcher = notify::recommended_watcher(tx)?;
-
-    watcher.watch(
-        ::std::path::Path::new(path),
-        notify::RecursiveMode::Recursive,
-    )?;
-
-    for mut notify_event in rx.iter().filter_map(|event| event.ok()) {
-        notify_fn(&mut notify_event);
-    }
 
     Ok(())
 }
@@ -158,14 +110,9 @@ where
     Ok(())
 }
 
-pub fn get_filename(path: &::std::path::Path) -> Option<String> {
-    path.file_stem()
-        .and_then(|stem| stem.to_str())
-        .map(|stem| stem.to_string())
-}
-
-pub fn get_client_ip_from_session(
-    session: &dyn ksbh_types::prelude::ProxyProviderSession,
+pub fn resolve_client_ip(
+    remote_addr: Option<::std::net::IpAddr>,
+    headers: &http::HeaderMap,
     trust_forwarded_headers: bool,
 ) -> Option<::std::net::IpAddr> {
     use ::std::str::FromStr;
@@ -183,15 +130,13 @@ pub fn get_client_ip_from_session(
         ::std::net::IpAddr::from_str(candidate).ok()
     }
 
-    let mut client_addr: Option<::std::net::IpAddr> = session.client_addr();
-    let req_headers = session.header_map();
+    let mut client_addr = remote_addr;
 
-    let forwarded_for_header = req_headers.get("x-forwarded-for");
-    let real_ip = req_headers.get("x-real-ip");
+    let forwarded_for_header = headers.get("x-forwarded-for");
+    let real_ip = headers.get("x-real-ip");
 
     if trust_forwarded_headers && (forwarded_for_header.is_some() || real_ip.is_some()) {
         client_addr = real_ip.and_then(|real_ip| parse_forwarded_ip(real_ip, false));
-
         if client_addr.is_none() && forwarded_for_header.is_some() {
             client_addr = forwarded_for_header
                 .and_then(|forwarded_for| parse_forwarded_ip(forwarded_for, true));
@@ -201,63 +146,25 @@ pub fn get_client_ip_from_session(
     client_addr
 }
 
+pub fn get_client_ip_from_session(
+    session: &pingora_proxy::Session,
+    trust_forwarded_headers: bool,
+) -> Option<::std::net::IpAddr> {
+    let remote_addr = session
+        .client_addr()
+        .and_then(|a| a.as_inet().map(|i| i.ip()));
+    resolve_client_ip(
+        remote_addr,
+        &session.req_header().headers,
+        trust_forwarded_headers,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     struct TestSession {
         parts: http::request::Parts,
         client_addr: Option<::std::net::IpAddr>,
-    }
-
-    #[async_trait::async_trait]
-    impl ksbh_types::prelude::ProxyProviderSession for TestSession {
-        fn headers(&self) -> http::request::Parts {
-            self.parts.clone()
-        }
-
-        fn header_map(&self) -> &http::HeaderMap {
-            &self.parts.headers
-        }
-
-        fn get_header(&self, header_name: http::HeaderName) -> Option<&http::header::HeaderValue> {
-            self.parts.headers.get(header_name)
-        }
-
-        fn set_request_uri(&mut self, uri: http::Uri) {
-            self.parts.uri = uri;
-        }
-
-        fn server_addr(&self) -> Option<::std::net::SocketAddr> {
-            None
-        }
-
-        fn response_written(&self) -> bool {
-            false
-        }
-
-        fn response_status(&self) -> Option<http::StatusCode> {
-            None
-        }
-
-        fn response_sent(&self) -> bool {
-            false
-        }
-
-        fn client_addr(&self) -> Option<::std::net::IpAddr> {
-            self.client_addr
-        }
-
-        async fn write_response(
-            &mut self,
-            _response: http::Response<bytes::Bytes>,
-        ) -> Result<(), ksbh_types::prelude::ProxyProviderError> {
-            Ok(())
-        }
-
-        async fn read_request_body(
-            &mut self,
-        ) -> Result<Option<bytes::Bytes>, ksbh_types::prelude::ProxyProviderError> {
-            Ok(None)
-        }
     }
 
     fn build_session(client_addr: &str, headers: &[(&str, &str)]) -> TestSession {
@@ -286,7 +193,7 @@ mod tests {
         );
 
         assert_eq!(
-            super::get_client_ip_from_session(&session, false),
+            super::resolve_client_ip(session.client_addr, &session.parts.headers, false),
             Some("10.0.0.10".parse().expect("parse direct client ip"))
         );
     }
@@ -302,7 +209,7 @@ mod tests {
         );
 
         assert_eq!(
-            super::get_client_ip_from_session(&session, true),
+            super::resolve_client_ip(session.client_addr, &session.parts.headers, true),
             Some("203.0.113.8".parse().expect("parse x-real-ip"))
         );
     }
@@ -315,7 +222,7 @@ mod tests {
         );
 
         assert_eq!(
-            super::get_client_ip_from_session(&session, true),
+            super::resolve_client_ip(session.client_addr, &session.parts.headers, true),
             Some(
                 "198.51.100.5"
                     .parse()

@@ -6,8 +6,8 @@
 //! Stores flow state in namespaced session storage.
 //! CSRF/state expiry after 5 minutes.
 
-mod provider;
-mod state;
+pub mod provider;
+pub mod state;
 
 const DEFAULT_SESSION_TTL_SECS: u64 = 3600;
 const FLOW_STATE_TTL_SECS: u64 = 300;
@@ -41,7 +41,7 @@ pub fn process(
 
     let base_url = provider::build_base_url(&ctx.request_info);
     let path = ctx.request_info.path;
-    let now = ksbh_core::utils::current_unix_time();
+    let now = ctx.now().as_secs() as i64;
 
     if path == SYNC_FAVICON_PATH {
         return Ok(ksbh_modules_sdk::ModuleResult::Pass);
@@ -105,6 +105,7 @@ pub fn process(
             &redirect_url,
             ctx.request_info.uri,
             &mut session_data,
+            now,
         );
         match result {
             Ok(auth_url) => {
@@ -156,6 +157,7 @@ pub fn process(
             &redirect_url,
             &flow.redirect_to,
             &mut session_data,
+            now,
         );
         match result {
             Ok(auth_url) => {
@@ -216,7 +218,11 @@ mod tests {
 
     // ── provider::build_base_url ─────────────────────────────────────
 
-    fn make_req_info<'a>(scheme: &'a str, host: &'a str, port: u16) -> ksbh_modules_sdk::RequestInfo<'a> {
+    fn make_req_info<'a>(
+        scheme: &'a str,
+        host: &'a str,
+        port: u16,
+    ) -> ksbh_modules_sdk::RequestInfo<'a> {
         ksbh_modules_sdk::RequestInfo {
             scheme,
             host,
@@ -345,7 +351,10 @@ mod tests {
 ksbh_modules_sdk::export_module!(
     process,
     ksbh_modules_sdk::module_definition!(
-        ksbh_modules_sdk::abi::prelude::KSBHModuleKind::OIDC,
-        [ksbh_modules_sdk::RequestStage::Request, ksbh_modules_sdk::RequestStage::BeforeRouting]
+        "oidc",
+        [
+            ksbh_modules_sdk::RequestStage::Request,
+            ksbh_modules_sdk::RequestStage::BeforeRouting
+        ]
     )
 );

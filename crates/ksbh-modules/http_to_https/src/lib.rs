@@ -9,7 +9,7 @@
 //! WebSocket upgrades are always passed through to avoid breaking the
 //! HTTP/1.1 upgrade handshake with redirects.
 
-fn build_redirect_url(uri: &str, host: &str) -> String {
+pub fn build_redirect_url(uri: &str, host: &str) -> String {
     if uri.starts_with("http://") {
         return uri.replacen("http://", "https://", 1);
     }
@@ -25,7 +25,7 @@ fn build_redirect_url(uri: &str, host: &str) -> String {
     format!("https://{}", uri)
 }
 
-fn normalized_url_for_compare(input: &str) -> Option<String> {
+pub fn normalized_url_for_compare(input: &str) -> Option<String> {
     let parsed: http::Uri = input.parse().ok()?;
     let scheme = parsed.scheme_str()?;
     let host = parsed.host()?;
@@ -53,7 +53,7 @@ fn normalized_url_for_compare(input: &str) -> Option<String> {
     Some(normalized)
 }
 
-fn is_self_redirect(redirect_url: &str, request_uri: &str) -> bool {
+pub fn is_self_redirect(redirect_url: &str, request_uri: &str) -> bool {
     if redirect_url == request_uri {
         return true;
     }
@@ -128,10 +128,7 @@ mod tests {
 
     #[test]
     fn redirect_defaults_to_https_prefix() {
-        assert_eq!(
-            build_redirect_url("example.com", ""),
-            "https://example.com"
-        );
+        assert_eq!(build_redirect_url("example.com", ""), "https://example.com");
     }
 
     // normalized_url_for_compare tests
@@ -210,7 +207,10 @@ mod tests {
 ksbh_modules_sdk::export_module!(
     process,
     ksbh_modules_sdk::module_definition!(
-        ksbh_modules_sdk::abi::prelude::KSBHModuleKind::HttpToHttps,
-        [ksbh_modules_sdk::RequestStage::BeforeRouting, ksbh_modules_sdk::RequestStage::Request]
+        "http-to-https",
+        [
+            ksbh_modules_sdk::RequestStage::BeforeRouting,
+            ksbh_modules_sdk::RequestStage::Request
+        ]
     )
 );

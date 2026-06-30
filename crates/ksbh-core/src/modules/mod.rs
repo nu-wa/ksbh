@@ -1,38 +1,12 @@
-pub mod runtime;
+use ksbh_types::KsbhHashMap;
+
 pub mod chain;
+pub mod runtime;
 
 pub type ModuleConfigurationValues =
-    ::std::sync::Arc<hashbrown::HashMap<ksbh_types::KsbhStr, ksbh_types::KsbhStr>>;
+    crate::KsbhArc<KsbhHashMap<ksbh_types::KsbhStr, ksbh_types::KsbhStr>>;
 
-#[derive(
-    Debug,
-    Clone,
-    PartialEq,
-    Default,
-    Eq,
-    Hash,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-#[serde(rename_all = "lowercase")]
-#[schemars(with = "String")]
-pub enum ModuleConfigurationType {
-    #[default]
-    #[serde(alias = "RateLimit")]
-    RateLimit,
-    #[serde(alias = "HttpToHttps")]
-    HttpToHttps,
-    #[serde(alias = "RobotsDotTXT")]
-    RobotsDotTXT,
-    #[serde(alias = "OIDC")]
-    OIDC,
-    #[serde(alias = "POW")]
-    POW,
-    Custom(String),
-}
-
-impl ModuleConfigurationType {}
+pub type ModuleConfigurationType = ksbh_types::KsbhHeapStr;
 
 #[derive(
     serde::Serialize,
@@ -54,7 +28,7 @@ impl ModuleConfigurationType {}
 pub struct ModuleConfigurationSpec {
     pub name: String,
     #[serde(rename = "type")]
-    pub r#type: ModuleConfigurationType,
+    pub r#type: String,
     pub weight: i32,
     #[schemars(default)]
     pub global: bool,
@@ -65,4 +39,6 @@ pub struct ModuleConfigurationSpec {
     #[serde(default)]
     #[schemars(default)]
     pub requires_body: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace_selector: Option<k8s_openapi::apimachinery::pkg::apis::meta::v1::LabelSelector>,
 }

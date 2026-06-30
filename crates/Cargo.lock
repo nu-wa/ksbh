@@ -548,15 +548,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "borsh"
-version = "1.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1da5ab77c1437701eeff7c88d968729e7766172279eab0676857b3d63af7a6f"
-dependencies = [
- "cfg_aliases",
-]
-
-[[package]]
 name = "brotli"
 version = "3.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -625,29 +616,6 @@ name = "bumpalo"
 version = "3.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5dd9dc738b7a8311c7ade152424974d8115f2cdad61e8dab8dac9f2362298510"
-
-[[package]]
-name = "bytecheck"
-version = "0.8.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0caa33a2c0edca0419d15ac723dff03f1956f7978329b1e3b5fdaaaed9d3ca8b"
-dependencies = [
- "bytecheck_derive",
- "ptr_meta",
- "rancor",
- "simdutf8",
-]
-
-[[package]]
-name = "bytecheck_derive"
-version = "0.8.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "89385e82b5d1821d2219e0b095efa2cc1f246cbf99080f3be46a1a85c0d392d9"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.114",
-]
 
 [[package]]
 name = "bytemuck"
@@ -1253,6 +1221,20 @@ dependencies = [
  "darling_core 0.21.3",
  "quote",
  "syn 2.0.114",
+]
+
+[[package]]
+name = "dashmap"
+version = "6.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e6361d5c062261c78a176addb82d4c821ae42bed6089de0e12603cd25de2059c"
+dependencies = [
+ "cfg-if",
+ "crossbeam-utils",
+ "hashbrown 0.14.5",
+ "lock_api",
+ "once_cell",
+ "parking_lot_core",
 ]
 
 [[package]]
@@ -1969,6 +1951,8 @@ dependencies = [
  "allocator-api2",
  "equivalent",
  "foldhash 0.2.0",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -2121,6 +2105,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
+ "criterion",
  "http 1.4.0",
  "ksbh-core",
  "ksbh-modules-sdk",
@@ -2721,25 +2706,25 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
+ "dashmap",
  "futures",
- "h2 0.4.13",
  "hashbrown 0.16.1",
  "http 1.4.0",
  "http_to_https",
  "httpdate",
  "jemalloc_pprof",
- "k8s-openapi",
  "ksbh-config-providers-file",
  "ksbh-config-providers-kubernetes",
  "ksbh-core",
  "ksbh-types",
  "ksbh-ui",
- "kube",
  "memmap2",
  "mimalloc",
  "mime_guess",
  "oidc",
  "pingora",
+ "pingora-http",
+ "pingora-proxy",
  "pingora-runtime",
  "proof-of-work",
  "pyroscope",
@@ -2747,11 +2732,8 @@ dependencies = [
  "rate-limit",
  "redis",
  "robots-txt",
- "scc",
- "schemars 1.2.1",
  "serde",
  "serde_json",
- "smol_str",
  "thiserror 2.0.18",
  "tikv-jemallocator",
  "tokio",
@@ -2768,14 +2750,22 @@ name = "ksbh-bench"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "askama",
+ "base64 0.22.1",
  "clap",
  "ctrlc",
+ "futures-util",
+ "rand 0.8.5",
  "rcgen",
  "reqwest",
  "serde",
  "serde_json",
+ "serde_yaml",
+ "tempfile",
  "testcontainers",
+ "time",
  "tokio",
+ "tokio-tungstenite",
  "toml 0.8.23",
 ]
 
@@ -2803,6 +2793,7 @@ name = "ksbh-config-providers-kubernetes"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "dashmap",
  "futures",
  "hashbrown 0.16.1",
  "k8s-openapi",
@@ -2810,9 +2801,9 @@ dependencies = [
  "ksbh-types",
  "kube",
  "pingora",
- "scc",
  "serde",
  "serde_json",
+ "thiserror 2.0.18",
  "tokio",
  "tracing",
 ]
@@ -2829,6 +2820,7 @@ dependencies = [
  "config",
  "cookie",
  "criterion",
+ "dashmap",
  "hashbrown 0.16.1",
  "http 1.4.0",
  "ipnet",
@@ -2836,11 +2828,9 @@ dependencies = [
  "ksbh-core",
  "ksbh-modules-abi",
  "ksbh-types",
- "ksbh-ui",
  "kube",
  "lazy_static",
  "libloading",
- "log",
  "notify",
  "pingora",
  "pingora-core",
@@ -2853,12 +2843,10 @@ dependencies = [
  "redis",
  "redis-test",
  "rmp-serde",
- "scc",
  "schemars 1.2.1",
  "serde",
  "serde_json",
  "serde_yaml_bw",
- "smol_str",
  "testfile",
  "thiserror 2.0.18",
  "tokio",
@@ -2876,7 +2864,6 @@ name = "ksbh-modules-abi"
 version = "0.1.0"
 dependencies = [
  "ksbh-types",
- "log",
 ]
 
 [[package]]
@@ -2885,11 +2872,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
+ "criterion",
  "http 1.4.0",
- "ksbh-core",
  "ksbh-modules-abi",
  "proptest",
- "smol_str",
  "thiserror 2.0.18",
  "tracing",
 ]
@@ -2898,19 +2884,18 @@ dependencies = [
 name = "ksbh-types"
 version = "0.1.0"
 dependencies = [
- "anyhow",
- "arc-swap",
  "async-trait",
  "bytes",
+ "config",
+ "dashmap",
+ "hashbrown 0.16.1",
  "http 1.4.0",
  "pingora",
  "pingora-http",
  "proptest",
- "rkyv",
  "rmp-serde",
  "serde",
  "serde_json",
- "smol_str",
  "thiserror 2.0.18",
  "uuid",
 ]
@@ -3295,26 +3280,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "munge"
-version = "0.4.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e17401f259eba956ca16491461b6e8f72913a0a114e39736ce404410f915a0c"
-dependencies = [
- "munge_macro",
-]
-
-[[package]]
-name = "munge_macro"
-version = "0.4.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4568f25ccbd45ab5d5603dc34318c1ec56b117531781260002151b8530a9f931"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.114",
-]
-
-[[package]]
 name = "names"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3597,6 +3562,8 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "bytes",
+ "criterion",
+ "dashmap",
  "http 1.4.0",
  "jsonwebtoken",
  "ksbh-core",
@@ -3605,7 +3572,6 @@ dependencies = [
  "openidconnect",
  "reqwest",
  "rmp-serde",
- "scc",
  "serde",
  "thiserror 2.0.18",
  "tracing",
@@ -3614,9 +3580,9 @@ dependencies = [
 
 [[package]]
 name = "once_cell"
-version = "1.21.3"
+version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42f5e15c9953c5e4ccceeb2e7382a716482c34515315f7b03532b8b4e8393d2d"
+checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "once_cell_polyfill"
@@ -4409,9 +4375,9 @@ dependencies = [
  "askama",
  "blake3",
  "bytes",
+ "criterion",
  "hex",
  "http 1.4.0",
- "ksbh-core",
  "ksbh-modules-sdk",
  "ksbh-ui",
  "serde",
@@ -4506,26 +4472,6 @@ name = "psl-types"
 version = "2.0.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33cb294fe86a74cbcf50d4445b37da762029549ebeea341421c7c70370f86cac"
-
-[[package]]
-name = "ptr_meta"
-version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b9a0cf95a1196af61d4f1cbdab967179516d9a4a4312af1f31948f8f6224a79"
-dependencies = [
- "ptr_meta_derive",
-]
-
-[[package]]
-name = "ptr_meta_derive"
-version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7347867d0a7e1208d93b46767be83e2b8f978c3dad35f775ac8d8847551d6fe1"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.114",
-]
 
 [[package]]
 name = "pyroscope"
@@ -4633,15 +4579,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f"
 
 [[package]]
-name = "rancor"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a063ea72381527c2a0561da9c80000ef822bdd7c3241b1cc1b12100e3df081ee"
-dependencies = [
- "ptr_meta",
-]
-
-[[package]]
 name = "rand"
 version = "0.8.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4715,6 +4652,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
+ "criterion",
  "http 1.4.0",
  "ksbh-core",
  "ksbh-modules-sdk",
@@ -4868,15 +4806,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a96887878f22d7bad8a3b6dc5b7440e0ada9a245242924394987b21cf2210a4c"
 
 [[package]]
-name = "rend"
-version = "0.5.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cadadef317c2f20755a64d7fdc48f9e7178ee6b0e1f7fce33fa60f1d68a276e6"
-dependencies = [
- "bytecheck",
-]
-
-[[package]]
 name = "reqwest"
 version = "0.12.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4941,36 +4870,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rkyv"
-version = "0.8.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a30e631b7f4a03dee9056b8ef6982e8ba371dd5bedb74d3ec86df4499132c70"
-dependencies = [
- "bytecheck",
- "bytes",
- "hashbrown 0.16.1",
- "indexmap 2.12.1",
- "munge",
- "ptr_meta",
- "rancor",
- "rend",
- "rkyv_derive",
- "tinyvec",
- "uuid",
-]
-
-[[package]]
-name = "rkyv_derive"
-version = "0.8.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8100bb34c0a1d0f907143db3149e6b4eea3c33b9ee8b189720168e818303986f"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.114",
-]
-
-[[package]]
 name = "rle-decode-fast"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5001,6 +4900,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
+ "criterion",
  "http 1.4.0",
  "ksbh-core",
  "ksbh-modules-sdk",
@@ -5178,12 +5078,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a50f4cf475b65d88e057964e0e9bb1f0aa9bbb2036dc65c64596b42932536984"
 
 [[package]]
-name = "saa"
-version = "5.4.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da0ba8adb63e0deebd0744d8fc5bea394c08029159deaf680513fec1a3949144"
-
-[[package]]
 name = "same-file"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5200,16 +5094,6 @@ checksum = "4fb771b59f6b1985d1406325ec28f97cfb14256abcec4fdfb37b36a1766d6af7"
 dependencies = [
  "arraydeque",
  "hashlink",
-]
-
-[[package]]
-name = "scc"
-version = "3.5.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4bd9d1727de391b6982925d830baad51692fa2aa6e337733c03d95121ca2793"
-dependencies = [
- "saa",
- "sdd",
 ]
 
 [[package]]
@@ -5263,12 +5147,6 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
-
-[[package]]
-name = "sdd"
-version = "4.6.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c25da4ae64b24edfcb0b0d30b96b2b0dbc64ec63aefeb6ec35bfc5ef167e5c9e"
 
 [[package]]
 name = "sec1"
@@ -5611,12 +5489,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e320a6c5ad31d271ad523dcf3ad13e2767ad8b1cb8f047f75a8aeaf8da139da2"
 
 [[package]]
-name = "simdutf8"
-version = "0.1.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e"
-
-[[package]]
 name = "similar"
 version = "2.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5645,16 +5517,6 @@ name = "smallvec"
 version = "1.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "67b1b7a3b5fe4f1376887184045fcf45c69e92af734b7aaddc05fb777b6fbd03"
-
-[[package]]
-name = "smol_str"
-version = "0.3.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0f7a918bd2a9951d18ee6e48f076843e8e73a9a5d22cf05bcd4b7a81bdd04e17"
-dependencies = [
- "borsh",
- "serde_core",
-]
 
 [[package]]
 name = "socket2"
@@ -5914,7 +5776,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "criterion",
- "digest",
+ "dashmap",
  "futures-util",
  "h2 0.4.13",
  "hashbrown 0.16.1",
@@ -5930,16 +5792,17 @@ dependencies = [
  "kube",
  "libloading",
  "native-tls",
+ "openssl",
  "pingora",
  "proptest",
  "rand 0.8.5",
  "rcgen",
  "reqwest",
  "rmp-serde",
- "scc",
  "schemars 1.2.1",
  "serde",
  "serde_json",
+ "serde_yaml",
  "sha2",
  "tempfile",
  "test-context",

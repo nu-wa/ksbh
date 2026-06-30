@@ -13,8 +13,8 @@ use ksbh_modules_abi::prelude::KSBHModuleStage;
 use ksbh_types::prelude::ProxyProviderError;
 
 use crate::modules::runtime::{
+    HeaderModifications, ModuleCallInput, ModuleCallOutcome,
     module_host::{ModuleHost, ModuleHostError},
-    ModuleCallInput, ModuleCallOutcome,
 };
 use crate::{
     cookies::{CookieSettings, ProxyCookie},
@@ -25,8 +25,8 @@ use crate::{
 
 /// Result of running a module chain.
 ///
-/// The proxy maps this to a [`ksbh_types::prelude::ProxyDecision`] at the call
-/// site; the runner itself stays decoupled from pingora-specific concerns.
+/// The proxy maps this to a [`ModuleChainOutcome`] at the call site; the runner
+/// itself stays decoupled from pingora-specific concerns.
 #[derive(Debug)]
 pub enum ChainOutcome {
     /// Every module returned [`ModuleCallOutcome::Pass`]; continue normal
@@ -36,11 +36,6 @@ pub enum ChainOutcome {
     /// if `needs_session_cookie` was set and the response did not already set
     /// the proxy cookie.
     Reply(http::Response<bytes::Bytes>),
-    /// A module referenced in the routing config is not loaded.
-    /// The chain skips this module and continues to the next.
-    ModuleNotFound {
-        module_name: String,
-    },
     /// A module failed (either via the dispatcher's [`Err`] arm or by
     /// returning [`ModuleCallOutcome::Error`]). The body is ready to be sent
     /// with HTTP 500.
@@ -52,119 +47,146 @@ pub enum ChainOutcome {
 pub trait ModuleDispatcher {
     /// Dispatch a single module invocation. Returns the same value as
     /// [`ModuleHost::call_module`].
-    fn dispatch(
-        &self,
-        input: ModuleCallInput<'_>,
-    ) -> Result<ModuleCallOutcome, ModuleHostError>;
+    fn dispatch(&self, input: ModuleCallInput<'_>) -> Result<ModuleCallOutcome, ModuleHostError>;
 }
 
 impl ModuleDispatcher for ModuleHost {
-    fn dispatch(
-        &self,
-        input: ModuleCallInput<'_>,
-    ) -> Result<ModuleCallOutcome, ModuleHostError> {
+    fn dispatch(&self, input: ModuleCallInput<'_>) -> Result<ModuleCallOutcome, ModuleHostError> {
         ModuleHost::call_module(self, input)
+    }
+}
+
+/// Bundles the per-request context needed to run a module chain.
+pub struct ChainContext<'a> {
+    pub observed: &'a ObservedRequest,
+    pub headers: &'a http::HeaderMap,
+    pub internal_path: &'a str,
+    pub cookie_settings: &'a CookieSettings,
+    pub needs_session_cookie: bool,
+}
+
+impl<'a> ChainContext<'a> {
+    fn metric(
+        &self,
+        name: &str,
+        exec_time: f64,
+        global: bool,
+        module_replied: bool,
+        stage: KSBHModuleStage,
+    ) -> ModuleMetric {
+        ModuleMetric::new(name, exec_time, global, module_replied, stage)
     }
 }
 
 /// Run a chain of modules against a single request.
 ///
-/// The caller is responsible for translating the returned [`ChainOutcome`] to
-/// a [`ksbh_types::prelude::ProxyDecision`] and for any pingora-specific
-/// I/O such as `session.write_response`.
-///
-/// `metric_factory` is invoked once per module (and once again with
-/// `module_replied=true` if a module terminates the chain); it is the
-/// caller's hook for choosing the right constructor for the stage in flight
-/// (e.g. `ModuleMetric::new_request` vs `ModuleMetric::new_early`).
-#[allow(clippy::too_many_arguments)]
+/// Returns `(ChainOutcome, metrics, header_modifications)`.
 pub fn run_chain<D: ModuleDispatcher + ?Sized>(
     dispatcher: &D,
     modules: &[RequestMatchModule],
     stage: KSBHModuleStage,
-    observed: &ObservedRequest,
-    headers: &http::HeaderMap,
+    ctx: &ChainContext<'_>,
     body: Option<&bytes::Bytes>,
-    internal_path: &str,
-    needs_session_cookie: bool,
-    cookie_settings: &CookieSettings,
-    metric_factory: impl Fn(&str, f64, bool, bool) -> ModuleMetric,
-    metrics_out: &mut Vec<ModuleMetric>,
-) -> Result<ChainOutcome, ProxyProviderError> {
+) -> Result<
+    (
+        ChainOutcome,
+        crate::KsbhVec<ModuleMetric>,
+        HeaderModifications,
+    ),
+    ProxyProviderError,
+> {
+    let mut metrics_out = Vec::new();
+    let mut accumulated_mods = HeaderModifications::default();
+
     for module in modules {
         let start = ::std::time::Instant::now();
 
         let mod_call_result = dispatcher.dispatch(ModuleCallInput {
             stage,
-            module_name: module.name.as_str(),
+            module_name: (**module.name).as_ref(),
             module_type: module.mod_spec.r#type.clone(),
-            config: &module.config_values,
-            observed,
-            headers,
+            config_blob: &module.config_blob,
+            observed: ctx.observed,
+            headers: ctx.headers,
             body,
-            internal_path,
-            needs_session_cookie,
+            internal_path: ctx.internal_path,
+            needs_session_cookie: ctx.needs_session_cookie,
         });
 
         let mod_exec_time = start.elapsed().as_secs_f64();
 
         match mod_call_result {
-            Err(error) => {
-                match &error {
-                    ModuleHostError::ModuleNotFound => {
-                        tracing::warn!(
-                            "Module {} not loaded (missing .so?), skipping in chain",
-                            module.name
-                        );
-                        metrics_out.push(metric_factory(
-                            module.name.as_str(),
-                            mod_exec_time,
-                            true,
-                            false,
-                        ));
-                        // Skip this module, continue to the next in the chain
-                        continue;
-                    }
-                    _ => {
-                        tracing::error!("Module {} error: {:?}", module.name, error);
-                        metrics_out.push(metric_factory(
-                            module.name.as_str(),
-                            mod_exec_time,
-                            true,
-                            true,
-                        ));
-                        return Ok(ChainOutcome::ServerError(bytes::Bytes::from(format!(
+            Err(error) => match &error {
+                ModuleHostError::ModuleNotFound => {
+                    tracing::warn!(
+                        "Module {:?} not loaded (missing .so?), skipping in chain",
+                        module.name
+                    );
+                    metrics_out.push(ctx.metric(
+                        (**module.name).as_ref(),
+                        mod_exec_time,
+                        true,
+                        false,
+                        stage,
+                    ));
+                    continue;
+                }
+                _ => {
+                    tracing::error!("Module {:?} error: {:?}", module.name, error);
+                    metrics_out.push(ctx.metric(
+                        (**module.name).as_ref(),
+                        mod_exec_time,
+                        true,
+                        true,
+                        stage,
+                    ));
+                    return Ok((
+                        ChainOutcome::ServerError(bytes::Bytes::from(format!(
                             "module {} failed",
                             module.name
-                        ))));
-                    }
+                        ))),
+                        metrics_out.into(),
+                        accumulated_mods,
+                    ));
                 }
-            }
+            },
             Ok(ModuleCallOutcome::Pass) => {
-                tracing::debug!("Module {} executed successfully", module.name);
+                tracing::debug!("Module {:?} executed successfully", module.name);
+            }
+            Ok(ModuleCallOutcome::PassModified(mods)) => {
+                tracing::debug!("Module {:?} returned modifications", module.name);
+                accumulated_mods.merge(mods);
+                metrics_out.push(ctx.metric(
+                    (**module.name).as_ref(),
+                    mod_exec_time,
+                    true,
+                    false,
+                    stage,
+                ));
             }
             Ok(ModuleCallOutcome::Stop(mut response)) => {
                 tracing::debug!(
-                    "Module {} wrote a response, stopping module chain",
+                    "Module {:?} wrote a response, stopping module chain",
                     module.name
                 );
 
-                if needs_session_cookie
-                    && !response_sets_proxy_cookie(&response, &cookie_settings.name)
+                if ctx.needs_session_cookie
+                    && !response_sets_proxy_cookie(&response, &ctx.cookie_settings.name)
                 {
                     let cookie = ProxyCookie::new(
-                        observed.http_request.host.as_str(),
-                        observed.session_id,
+                        ctx.observed.http_request.host.as_ref(),
+                        ctx.observed.session_id,
                     );
 
-                    let cookie_header = cookie.to_cookie_header(cookie_settings).map_err(|e| {
-                        tracing::error!(
-                            "Failed to create proxy cookie for module {}: {}",
-                            module.name,
-                            e
-                        );
-                        ProxyProviderError::InternalErrorDetailed(e.to_string())
-                    })?;
+                    let cookie_header =
+                        cookie.to_cookie_header(ctx.cookie_settings).map_err(|e| {
+                            tracing::error!(
+                                "Failed to create proxy cookie for module {:?}: {}",
+                                module.name,
+                                e
+                            );
+                            ProxyProviderError::InternalErrorDetailed(e.to_string())
+                        })?;
 
                     let cookie_header = http::HeaderValue::from_str(&cookie_header)
                         .map_err(ProxyProviderError::from)?;
@@ -173,69 +195,59 @@ pub fn run_chain<D: ModuleDispatcher + ?Sized>(
                         .append(http::header::SET_COOKIE, cookie_header);
                 }
 
-                metrics_out.push(metric_factory(
-                    module.name.as_str(),
+                metrics_out.push(ctx.metric(
+                    (**module.name).as_ref(),
                     mod_exec_time,
                     true,
                     true,
+                    stage,
                 ));
-                return Ok(ChainOutcome::Reply(response));
+                return Ok((
+                    ChainOutcome::Reply(response),
+                    metrics_out.into(),
+                    accumulated_mods,
+                ));
             }
             Ok(ModuleCallOutcome::Error(message)) => {
-                tracing::error!("Module {} returned error: {}", module.name, message);
-                metrics_out.push(metric_factory(
-                    module.name.as_str(),
+                tracing::error!("Module {:?} returned error: {}", module.name, message);
+                metrics_out.push(ctx.metric(
+                    (**module.name).as_ref(),
                     mod_exec_time,
                     true,
                     true,
+                    stage,
                 ));
-                return Ok(ChainOutcome::ServerError(bytes::Bytes::from(message)));
+                return Ok((
+                    ChainOutcome::ServerError(bytes::Bytes::from(message)),
+                    metrics_out.into(),
+                    accumulated_mods,
+                ));
             }
         }
 
-        // Pass arm: record the metric with module_replied=false at the end of
-        // the iteration.
-        metrics_out.push(metric_factory(
-            module.name.as_str(),
-            mod_exec_time,
-            true,
-            false,
-        ));
+        metrics_out.push(ctx.metric((**module.name).as_ref(), mod_exec_time, true, false, stage));
     }
 
-    Ok(ChainOutcome::Continue)
+    Ok((ChainOutcome::Continue, metrics_out.into(), accumulated_mods))
 }
 
 impl ModuleHost {
     /// Thin wrapper around [`run_chain`] that uses `self` as the dispatcher.
-    /// See the free function for full semantics.
-    #[allow(clippy::too_many_arguments)]
     pub fn run_chain(
         &self,
         modules: &[RequestMatchModule],
         stage: KSBHModuleStage,
-        observed: &ObservedRequest,
-        headers: &http::HeaderMap,
+        ctx: &ChainContext<'_>,
         body: Option<&bytes::Bytes>,
-        internal_path: &str,
-        needs_session_cookie: bool,
-        cookie_settings: &CookieSettings,
-        metric_factory: impl Fn(&str, f64, bool, bool) -> ModuleMetric,
-        metrics_out: &mut Vec<ModuleMetric>,
-    ) -> Result<ChainOutcome, ProxyProviderError> {
-        run_chain(
-            self,
-            modules,
-            stage,
-            observed,
-            headers,
-            body,
-            internal_path,
-            needs_session_cookie,
-            cookie_settings,
-            metric_factory,
-            metrics_out,
-        )
+    ) -> Result<
+        (
+            ChainOutcome,
+            crate::KsbhVec<ModuleMetric>,
+            HeaderModifications,
+        ),
+        ProxyProviderError,
+    > {
+        run_chain(self, modules, stage, ctx, body)
     }
 }
 
@@ -267,8 +279,8 @@ fn response_sets_proxy_cookie(response: &http::Response<bytes::Bytes>, cookie_na
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ::std::sync::Mutex;
     use ::std::sync::atomic::{AtomicUsize, Ordering};
-    use ::std::sync::{Arc, Mutex};
 
     use ksbh_types::KsbhStr;
     use ksbh_types::requests::http_request::HttpRequest;
@@ -311,18 +323,18 @@ mod tests {
 
     fn make_module(name: &str) -> RequestMatchModule {
         RequestMatchModule {
-            name: Arc::new(KsbhStr::new(name)),
-            mod_spec: Arc::new(ModuleConfigurationSpec {
+            name: crate::KsbhArc::new(KsbhStr::from(name)),
+            mod_spec: crate::KsbhArc::new(ModuleConfigurationSpec {
                 name: name.to_string(),
-                r#type: crate::modules::ModuleConfigurationType::Custom(name.to_string()),
+                r#type: name.to_string(),
                 weight: 0,
                 global: false,
                 secret_ref: None,
                 config: None,
                 requires_body: false,
+                namespace_selector: None,
             }),
-            config_values: Arc::new(hashbrown::HashMap::new()),
-            config_kv_slice: Arc::new(Vec::new()),
+            config_blob: crate::KsbhArc::new(crate::KsbhVec::new()),
         }
     }
 
@@ -336,17 +348,16 @@ mod tests {
                 reputation_key: [0u8; 32],
             },
             session_id: uuid::Uuid::from_u128(0xDEAD_BEEF_u128),
+            has_session: false,
             http_request: HttpRequest::t_create(host, Some(b"/"), Some("GET")),
             is_websocket_handshake: false,
         }
     }
 
     fn make_cookie_settings() -> CookieSettings {
-        // 64 bytes of zero is the minimum length accepted by cookie::Key.
         let key_bytes = [7u8; 64];
         CookieSettings {
-            key: cookie::Key::try_from(&key_bytes[..])
-                .expect("64-byte key is a valid cookie key"),
+            key: cookie::Key::try_from(&key_bytes[..]).expect("64-byte key is a valid cookie key"),
             name: "ksbh_session".to_string(),
             secure: true,
         }
@@ -362,8 +373,19 @@ mod tests {
             .expect("response should build")
     }
 
-    fn metric_factory(name: &str, exec_time: f64, _global: bool, module_replied: bool) -> ModuleMetric {
-        ModuleMetric::new_request(name, exec_time, true, module_replied)
+    fn make_ctx<'a>(
+        observed: &'a ObservedRequest,
+        cookie_settings: &'a CookieSettings,
+        headers: &'a http::HeaderMap,
+        needs_session_cookie: bool,
+    ) -> ChainContext<'a> {
+        ChainContext {
+            observed,
+            headers,
+            internal_path: "/_ksbh/modules",
+            cookie_settings,
+            needs_session_cookie,
+        }
     }
 
     #[test]
@@ -375,22 +397,12 @@ mod tests {
         ]);
         let observed = make_observed("example.com");
         let cookie_settings = make_cookie_settings();
-        let mut metrics = Vec::new();
+        let headers = http::HeaderMap::new();
+        let ctx = make_ctx(&observed, &cookie_settings, &headers, false);
 
-        let outcome = run_chain(
-            &dispatcher,
-            &modules,
-            KSBHModuleStage::Request,
-            &observed,
-            &http::HeaderMap::new(),
-            None,
-            "/_ksbh/modules",
-            false,
-            &cookie_settings,
-            metric_factory,
-            &mut metrics,
-        )
-        .expect("run_chain should not return Err");
+        let (outcome, metrics, _mods) =
+            run_chain(&dispatcher, &modules, KSBHModuleStage::Request, &ctx, None)
+                .expect("run_chain should not return Err");
 
         match outcome {
             ChainOutcome::Reply(response) => {
@@ -406,28 +418,16 @@ mod tests {
     #[test]
     fn stop_without_cookie_appends_proxy_cookie_when_needed() {
         let modules = vec![make_module("a")];
-        let dispatcher = TestDispatcher::new(vec![Ok(ModuleCallOutcome::Stop(stop_response(
-            200,
-            &[],
-        )))]);
+        let dispatcher =
+            TestDispatcher::new(vec![Ok(ModuleCallOutcome::Stop(stop_response(200, &[])))]);
         let observed = make_observed("example.com");
         let cookie_settings = make_cookie_settings();
-        let mut metrics = Vec::new();
+        let headers = http::HeaderMap::new();
+        let ctx = make_ctx(&observed, &cookie_settings, &headers, true);
 
-        let outcome = run_chain(
-            &dispatcher,
-            &modules,
-            KSBHModuleStage::Request,
-            &observed,
-            &http::HeaderMap::new(),
-            None,
-            "/_ksbh/modules",
-            true,
-            &cookie_settings,
-            metric_factory,
-            &mut metrics,
-        )
-        .expect("run_chain should not return Err");
+        let (outcome, _metrics, _mods) =
+            run_chain(&dispatcher, &modules, KSBHModuleStage::Request, &ctx, None)
+                .expect("run_chain should not return Err");
 
         match outcome {
             ChainOutcome::Reply(response) => {
@@ -451,9 +451,6 @@ mod tests {
 
     #[test]
     fn stop_with_existing_proxy_cookie_is_not_duplicated() {
-        // A module that already set the proxy cookie must not see it
-        // re-appended; otherwise downstream callers would see two Set-Cookie
-        // headers for the same name.
         let existing = "ksbh_session=existing; Path=/; HttpOnly";
         let modules = vec![make_module("a")];
         let dispatcher = TestDispatcher::new(vec![Ok(ModuleCallOutcome::Stop(stop_response(
@@ -462,22 +459,12 @@ mod tests {
         )))]);
         let observed = make_observed("example.com");
         let cookie_settings = make_cookie_settings();
-        let mut metrics = Vec::new();
+        let headers = http::HeaderMap::new();
+        let ctx = make_ctx(&observed, &cookie_settings, &headers, true);
 
-        let outcome = run_chain(
-            &dispatcher,
-            &modules,
-            KSBHModuleStage::Request,
-            &observed,
-            &http::HeaderMap::new(),
-            None,
-            "/_ksbh/modules",
-            true,
-            &cookie_settings,
-            metric_factory,
-            &mut metrics,
-        )
-        .expect("run_chain should not return Err");
+        let (outcome, _metrics, _mods) =
+            run_chain(&dispatcher, &modules, KSBHModuleStage::Request, &ctx, None)
+                .expect("run_chain should not return Err");
 
         match outcome {
             ChainOutcome::Reply(response) => {
@@ -486,14 +473,15 @@ mod tests {
                     .get_all(http::header::SET_COOKIE)
                     .iter()
                     .filter_map(|v| v.to_str().ok())
-                    .filter(|v| v.split(';').next().and_then(|s| s.split_once('='))
-                        .map(|(name, _)| name.trim() == cookie_settings.name)
-                        .unwrap_or(false))
+                    .filter(|v| {
+                        v.split(';')
+                            .next()
+                            .and_then(|s| s.split_once('='))
+                            .map(|(name, _)| name.trim() == cookie_settings.name)
+                            .unwrap_or(false)
+                    })
                     .count();
-                assert_eq!(
-                    proxy_cookie_count, 1,
-                    "proxy cookie must not be duplicated"
-                );
+                assert_eq!(proxy_cookie_count, 1, "proxy cookie must not be duplicated");
             }
             other => panic!("expected ChainOutcome::Reply, got {other:?}"),
         }
@@ -502,36 +490,33 @@ mod tests {
     #[test]
     fn module_not_found_is_skipped_in_chain() {
         let modules = vec![make_module("a"), make_module("b")];
-        // Module A is NotFound, Module B passes normally
         let dispatcher = TestDispatcher::new(vec![
             Err(ModuleHostError::ModuleNotFound),
             Ok(ModuleCallOutcome::Pass),
         ]);
         let observed = make_observed("example.com");
         let cookie_settings = make_cookie_settings();
-        let mut metrics = Vec::new();
+        let headers = http::HeaderMap::new();
+        let ctx = make_ctx(&observed, &cookie_settings, &headers, false);
 
-        let outcome = run_chain(
-            &dispatcher,
-            &modules,
-            KSBHModuleStage::Request,
-            &observed,
-            &http::HeaderMap::new(),
-            None,
-            "/_ksbh/modules",
-            false,
-            &cookie_settings,
-            metric_factory,
-            &mut metrics,
-        )
-        .expect("run_chain should not return Err");
+        let (outcome, metrics, _mods) =
+            run_chain(&dispatcher, &modules, KSBHModuleStage::Request, &ctx, None)
+                .expect("run_chain should not return Err");
 
-        assert!(matches!(outcome, ChainOutcome::Continue),
-            "Chain should continue when ModuleNotFound is skipped");
+        assert!(
+            matches!(outcome, ChainOutcome::Continue),
+            "Chain should continue when ModuleNotFound is skipped"
+        );
         assert_eq!(dispatcher.calls(), 2, "both modules should be attempted");
         assert_eq!(metrics.len(), 2, "both modules should record metrics");
-        assert!(!metrics[0].module_replied(), "skipped module should not mark module_replied");
-        assert!(!metrics[1].module_replied(), "passing module should not mark module_replied");
+        assert!(
+            !metrics[0].module_replied(),
+            "skipped module should not mark module_replied"
+        );
+        assert!(
+            !metrics[1].module_replied(),
+            "passing module should not mark module_replied"
+        );
     }
 
     #[test]
@@ -542,22 +527,12 @@ mod tests {
         ))]);
         let observed = make_observed("example.com");
         let cookie_settings = make_cookie_settings();
-        let mut metrics = Vec::new();
+        let headers = http::HeaderMap::new();
+        let ctx = make_ctx(&observed, &cookie_settings, &headers, false);
 
-        let outcome = run_chain(
-            &dispatcher,
-            &modules,
-            KSBHModuleStage::Request,
-            &observed,
-            &http::HeaderMap::new(),
-            None,
-            "/_ksbh/modules",
-            false,
-            &cookie_settings,
-            metric_factory,
-            &mut metrics,
-        )
-        .expect("run_chain should not return Err");
+        let (outcome, _metrics, _mods) =
+            run_chain(&dispatcher, &modules, KSBHModuleStage::Request, &ctx, None)
+                .expect("run_chain should not return Err");
 
         match outcome {
             ChainOutcome::ServerError(body) => {
@@ -571,25 +546,19 @@ mod tests {
     #[test]
     fn module_error_outcome_returns_server_error_with_message_body() {
         let modules = vec![make_module("a")];
-        let dispatcher = TestDispatcher::new(vec![Ok(ModuleCallOutcome::Error(
-            "boom".to_string(),
-        ))]);
+        let dispatcher =
+            TestDispatcher::new(vec![Ok(ModuleCallOutcome::Error("boom".to_string()))]);
         let observed = make_observed("example.com");
         let cookie_settings = make_cookie_settings();
-        let mut metrics = Vec::new();
+        let headers = http::HeaderMap::new();
+        let ctx = make_ctx(&observed, &cookie_settings, &headers, false);
 
-        let outcome = run_chain(
+        let (outcome, metrics, _mods) = run_chain(
             &dispatcher,
             &modules,
             KSBHModuleStage::BeforeRouting,
-            &observed,
-            &http::HeaderMap::new(),
+            &ctx,
             None,
-            "/_ksbh/modules",
-            false,
-            &cookie_settings,
-            metric_factory,
-            &mut metrics,
         )
         .expect("run_chain should not return Err for a module-emitted error");
 
@@ -613,28 +582,21 @@ mod tests {
         ]);
         let observed = make_observed("example.com");
         let cookie_settings = make_cookie_settings();
-        let mut metrics = Vec::new();
+        let headers = http::HeaderMap::new();
+        let ctx = make_ctx(&observed, &cookie_settings, &headers, false);
 
-        let outcome = run_chain(
-            &dispatcher,
-            &modules,
-            KSBHModuleStage::Request,
-            &observed,
-            &http::HeaderMap::new(),
-            None,
-            "/_ksbh/modules",
-            false,
-            &cookie_settings,
-            metric_factory,
-            &mut metrics,
-        )
-        .expect("run_chain should not return Err on a clean Pass chain");
+        let (outcome, metrics, _mods) =
+            run_chain(&dispatcher, &modules, KSBHModuleStage::Request, &ctx, None)
+                .expect("run_chain should not return Err on a clean Pass chain");
 
         assert!(matches!(outcome, ChainOutcome::Continue));
         assert_eq!(dispatcher.calls(), 3);
         assert_eq!(metrics.len(), 3, "one metric per module");
         for metric in &metrics {
-            assert!(!metric.module_replied(), "Pass must not mark module_replied");
+            assert!(
+                !metric.module_replied(),
+                "Pass must not mark module_replied"
+            );
         }
     }
 

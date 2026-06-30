@@ -6,6 +6,15 @@ image:
 configProvider:
   mode: kubernetes
   # kubernetes | file
+  kubernetes:
+    # When set, ksbh only watches Kubernetes resources in this namespace.
+    # Leave empty to watch all namespaces (default).
+    namespace: ""
+    # When `deny`, the modules controller rejects any
+    # ModuleConfiguration.spec.secret_ref whose namespace is not the
+    # ksbh's own namespace. When `allow` (default), the pre-existing
+    # behavior is preserved.
+    crossNamespaceSecrets: "allow"
 
 replicaCount: 1
 

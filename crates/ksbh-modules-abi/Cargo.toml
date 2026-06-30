@@ -9,6 +9,4 @@ path = "src/lib.rs"
 
 
 [dependencies]
-log = "0.4"
-
 ksbh-types = { workspace = true }

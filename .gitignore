@@ -5,3 +5,13 @@ docs/public/
 .env.ci.local
 bench/results/
 target/bench/
+.codegraph/
+.claude/
+.mcp.json
+CLAUDE.md
+opencode.json
+CONTEXT.MD
+docs/adr/
+docs/agents/
+.cache/
+.envrc

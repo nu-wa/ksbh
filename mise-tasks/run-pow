@@ -29,7 +29,7 @@ trap cleanup EXIT
 cat > "${routing_yaml}" << EOF
 modules:
   - name: pow
-    type: POW
+    type: proof-of-work
     weight: 100
     global: true
     requires_body: true

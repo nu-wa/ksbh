@@ -190,6 +190,16 @@ spec:
               value: {{ $proxy | quote }}
             {{- end }}
             {{- end }}
+            {{- if .Values.configProvider.kubernetes.namespace }}
+            {{- if not (hasKey $cfgEnv "KSBH__KUBERNETES__NAMESPACE") }}
+            - name: KSBH__KUBERNETES__NAMESPACE
+              value: {{ .Values.configProvider.kubernetes.namespace | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if not (hasKey $cfgEnv "KSBH__KUBERNETES__CROSS_NAMESPACE_SECRETS") }}
+            - name: KSBH__KUBERNETES__CROSS_NAMESPACE_SECRETS
+              value: {{ .Values.configProvider.kubernetes.crossNamespaceSecrets | quote }}
+            {{- end }}
             {{- range $name, $value := .Values.configEnv }}
             - name: {{ $name }}
               value: {{ $value | quote }}

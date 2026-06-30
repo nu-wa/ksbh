@@ -16,6 +16,7 @@ if [ "${KSBH_CI_USE_PREBUILT:-false}" = "true" ]; then
   smoke_bin="$(resolve_test_binary "${deps_dir}" "dynamic_modules_smoke")"
   "${smoke_bin}" --nocapture --test-threads=1
 else
-  cargo test --manifest-path crates/Cargo.toml -p ksbh-core --test dynamic_modules_smoke \
-    -- --nocapture --test-threads=1
+  KSBH_DYNAMIC_SMOKE_LOOPS="${KSBH_DYNAMIC_SMOKE_LOOPS:-500}" \
+  cargo nextest run -p ksbh-core --profile ci \
+    -E 'binary(=dynamic_modules_smoke)' --no-capture
 fi

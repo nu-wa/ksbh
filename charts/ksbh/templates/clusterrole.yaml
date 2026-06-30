@@ -29,6 +29,7 @@ rules:
   - apiGroups:
       - ""
     resources:
+      - namespaces
       - secrets
       - services
     verbs:

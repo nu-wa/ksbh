@@ -1,24 +1,24 @@
+use ksbh_types::{KsbhHashMap, KsbhPathBuf, KsbhStr};
+
+use ksbh_core::KsbhArc;
+
 #[derive(Clone)]
 pub(crate) struct FileMeta {
-    pub mmap: ::std::sync::Arc<memmap2::Mmap>,
+    pub mmap: KsbhArc<memmap2::Mmap>,
     pub length: usize,
     pub modified: ::std::time::SystemTime,
-    pub etag: ksbh_types::KsbhStr,
-    pub mime: ksbh_types::KsbhStr,
+    pub etag: KsbhStr,
+    pub mime: KsbhStr,
 }
 
 pub(crate) struct FileCache {
-    pub files: ::std::sync::Arc<
-        tokio::sync::RwLock<::std::collections::HashMap<::std::path::PathBuf, FileMeta>>,
-    >,
+    pub files: KsbhArc<tokio::sync::RwLock<KsbhHashMap<KsbhPathBuf, FileMeta>>>,
 }
 
 impl FileCache {
     pub fn new() -> Self {
         Self {
-            files: ::std::sync::Arc::new(tokio::sync::RwLock::new(
-                ::std::collections::HashMap::new(),
-            )),
+            files: KsbhArc::new(tokio::sync::RwLock::new(KsbhHashMap::new())),
         }
     }
 
@@ -28,7 +28,8 @@ impl FileCache {
         let length = meta.len() as usize;
 
         let mut map = self.files.write().await;
-        if let Some(cached) = map.get(path)
+        let path_key: KsbhPathBuf = KsbhPathBuf::from(path.to_path_buf());
+        if let Some(cached) = map.get(&path_key)
             && cached.modified == modified
         {
             return Some(cached.clone());
@@ -36,9 +37,9 @@ impl FileCache {
 
         let file = ::std::fs::File::open(path).ok()?;
         let mmap = unsafe { memmap2::Mmap::map(&file).ok()? };
-        let mmap = ::std::sync::Arc::new(mmap);
+        let mmap: KsbhArc<memmap2::Mmap> = KsbhArc::new(mmap);
 
-        let etag = ksbh_types::KsbhStr::new(format!(
+        let etag = KsbhStr::from(format!(
             "\"{:x}-{:x}\"",
             modified
                 .duration_since(::std::time::UNIX_EPOCH)
@@ -52,13 +53,13 @@ impl FileCache {
             length,
             modified,
             etag,
-            mime: ksbh_types::KsbhStr::new(
+            mime: KsbhStr::from(
                 mime_guess::from_path(path)
                     .first_or_octet_stream()
                     .essence_str(),
             ),
         };
-        map.insert(path.to_path_buf(), new_meta.clone());
+        map.insert(path_key, new_meta.clone());
         Some(new_meta)
     }
 }

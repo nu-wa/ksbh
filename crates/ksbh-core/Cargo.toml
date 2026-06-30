@@ -26,7 +26,6 @@ pingora-http = { workspace = true }
 pingora-proxy = { workspace = true }
 lazy_static = "1.5.0"
 libloading = { workspace = true }
-log = "0.4"
 notify = { workspace = true }
 prometheus = "0.13.4"
 prometheus-static-metric = "0.5.1"
@@ -37,7 +36,6 @@ psl = { workspace = true }
 
 # KSBH
 ksbh-types = { workspace = true }
-ksbh-ui = { path = "../ksbh-ui" }
 ksbh-modules-abi = { workspace = true }
 
 # Workspace
@@ -49,10 +47,9 @@ http = { workspace = true }
 ipnet = { workspace = true }
 redis = { workspace = true, features = ["connection-manager"] }
 rmp-serde = { workspace = true }
-scc = { workspace = true }
+dashmap = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-smol_str = { workspace = true }
 tracing = { workspace = true }
 tracing-appender = { workspace = true }
 tracing-subscriber = { workspace = true }

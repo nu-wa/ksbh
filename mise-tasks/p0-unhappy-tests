@@ -22,7 +22,7 @@ if [ "${KSBH_CI_USE_PREBUILT:-false}" = "true" ]; then
   "${core_libtest_bin}" runtime_signals --nocapture --test-threads=1
   "${core_libtest_bin}" signal_callbacks_read_live_runtime_state --nocapture --test-threads=1
 else
-  cargo test --manifest-path crates/Cargo.toml -p ksbh-core reputation
-  cargo test --manifest-path crates/Cargo.toml -p ksbh-core runtime_signals
-  cargo test --manifest-path crates/Cargo.toml -p ksbh-core signal_callbacks_read_live_runtime_state
+  cargo nextest run -p ksbh-core --profile ci \
+    -E 'binary(=reputation) | binary(=runtime_signals) | binary(=signal_callbacks_read_live_runtime_state)' \
+    --no-fail-fast
 fi

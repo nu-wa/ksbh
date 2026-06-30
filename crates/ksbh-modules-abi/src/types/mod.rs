@@ -1,14 +1,19 @@
+use std::ffi::c_void;
+
 use crate::functions::{
-    HostFnFreeBytes, HostFnLog, HostFnReputationGetScore, HostFnReputationGoodBoy,
-    HostFnSessionGet, HostFnSessionSet, HostFnSessionSharedGet, HostFnSessionSharedSet,
-    HostFnSignalGet,
+    HostFnLog, HostFnReputationGetScore, HostFnReputationGoodBoy, HostFnSignalGet,
+    HostFnStorageDelete, HostFnStorageGet, HostFnStorageSet,
 };
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct KSBHBytes {
     pub ptr: *const u8,
     pub len: usize,
 }
+
+unsafe impl Send for KSBHBytes {}
+unsafe impl Sync for KSBHBytes {}
 
 #[repr(C)]
 pub struct SessionID {
@@ -16,15 +21,23 @@ pub struct SessionID {
 }
 
 #[repr(C)]
+#[derive(Debug)]
 pub struct KSBHString {
     pub inner: KSBHBytes,
 }
 
+unsafe impl Send for KSBHString {}
+unsafe impl Sync for KSBHString {}
+
 #[repr(C)]
+#[derive(Debug)]
 pub struct KSBHKVString {
     pub key: KSBHString,
     pub value: KSBHString,
 }
+
+unsafe impl Send for KSBHKVString {}
+unsafe impl Sync for KSBHKVString {}
 
 #[repr(C)]
 pub struct KSBHKVBytes {
@@ -52,22 +65,13 @@ pub struct KSBHSliceKVStrings {
 
 #[repr(u16)]
 #[derive(Debug, Copy, Clone, PartialEq)]
-pub enum KSBHModuleKind {
-    OIDC = 0,
-    POW = 1,
-    HttpToHttps = 2,
-    RateLimit = 3,
-    Robots = 4,
-    Custom = 100,
-}
-
-#[repr(u16)]
-#[derive(Debug, Copy, Clone, PartialEq)]
 pub enum KSBHModuleStage {
     // Pingora Early Request Filter
     BeforeRouting = 0,
     // Pingora Request Filter if host match
     Request = 1,
+    // Pingora Response Filter
+    ResponseHeaders = 2,
     // After request
     Logging = 3,
 }
@@ -80,8 +84,6 @@ pub struct KSBHModuleStages {
 
 #[repr(C)]
 pub struct ModuleInfo {
-    pub kind: KSBHModuleKind,
-    // Only used for KSBHModuleKind::Custom
     pub name: KSBHString,
     pub registered_stages: KSBHModuleStages,
 }
@@ -95,9 +97,17 @@ pub enum KSBHHostFnReturn {
     NotFound = 3,
 }
 
+#[repr(u32)]
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub enum KSBHStorageScope {
+    ModuleSession = 0,
+    SharedSession = 1,
+    Global = 2,
+}
+
 #[repr(C)]
 pub struct KSBHHostCtxHandle {
-    pub inner: u64,
+    pub inner: *mut c_void,
 }
 
 // Sent from Host to module and is only valid for a single handle_request_fn.
@@ -107,7 +117,8 @@ pub struct KSBHHostCtxHandle {
 #[repr(C)]
 pub struct ModuleContext {
     pub host_ctx: KSBHHostCtxHandle,
-    pub config: KSBHSliceKVStrings,
+    pub config_ptr: *const u8,
+    pub config_len: usize,
     pub headers: KSBHSliceKVStrings,
     pub request_info: *const crate::request_info::RequestInfo,
     pub body: KSBHBytes,
@@ -115,15 +126,15 @@ pub struct ModuleContext {
     pub reputation_key: KSBHBytes,
     pub internal_path: KSBHString,
     pub session_id: SessionID,
+    pub response_status: u16,
+    pub response_headers: KSBHSliceKVStrings,
     pub h_log_fn: HostFnLog,
-    pub h_free_bytes: HostFnFreeBytes,
     pub h_reputation_good_boy_fn: HostFnReputationGoodBoy,
     pub h_reputation_get_score_fn: HostFnReputationGetScore,
     pub h_signal_get_fn: HostFnSignalGet,
-    pub h_session_get_fn: HostFnSessionGet,
-    pub h_session_set_fn: HostFnSessionSet,
-    pub h_session_shared_get_fn: HostFnSessionSharedGet,
-    pub h_session_shared_set_fn: HostFnSessionSharedSet,
+    pub h_storage_get_fn: HostFnStorageGet,
+    pub h_storage_set_fn: HostFnStorageSet,
+    pub h_storage_delete_fn: HostFnStorageDelete,
 }
 
 // Owned by a module, must be freed using `crate::functions::ModuleFnFreeModuleResponse` after host
@@ -137,6 +148,10 @@ pub struct ModuleResponse {
     // Modified headers
     pub headers: KSBHSliceKVStrings,
     pub status_code: u16,
+    // for PassModified + Stop
+    pub modified_headers: KSBHSliceKVStrings,
+    pub removed_headers: KSBHSliceStrings,
+    pub modified_body: KSBHBytes,
 }
 
 #[repr(u16)]
@@ -145,6 +160,7 @@ pub enum KSBHModuleDecision {
     Stop = 1,
     // Module failed in its process and cannot keep going
     Error = 2,
+    PassModified = 3,
 }
 
 #[repr(u16)]

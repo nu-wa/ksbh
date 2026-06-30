@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: e2e-multiservice-api
+  namespace: ksbh
+  labels:
+    app: e2e-multiservice-api
+    test: multiservice
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: e2e-multiservice-api
+  template:
+    metadata:
+      labels:
+        app: e2e-multiservice-api
+        test: multiservice
+    spec:
+      containers:
+        - name: httpbin
+          image: mccutchen/go-httpbin:v2.15.0
+          ports:
+            - containerPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: e2e-multiservice-api
+  namespace: ksbh
+  labels:
+    app: e2e-multiservice-api
+    test: multiservice
+spec:
+  selector:
+    app: e2e-multiservice-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080

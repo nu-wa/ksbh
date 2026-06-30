@@ -3,7 +3,27 @@
 //! `ksbh` is a Kubernetes first reverse proxy built on [`pingora`](https://github.com/cloudflare/pingora).
 //!
 
-#[cfg(feature = "profiling")]
+#[cfg(all(feature = "alloc-mimalloc", feature = "alloc-jemalloc"))]
+compile_error!("enable only one allocator feature: alloc-mimalloc or alloc-jemalloc");
+#[cfg(not(any(feature = "alloc-mimalloc", feature = "alloc-jemalloc")))]
+compile_error!("enable one allocator feature: alloc-mimalloc or alloc-jemalloc");
+#[cfg(all(feature = "profiling-heap", not(feature = "alloc-jemalloc")))]
+compile_error!("profiling-heap requires alloc-jemalloc");
+
+#[cfg(feature = "alloc-mimalloc")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+#[cfg(feature = "alloc-jemalloc")]
+#[global_allocator]
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
+#[cfg(all(feature = "profiling-heap", target_env = "gnu"))]
+#[unsafe(export_name = "malloc_conf")]
+#[allow(non_upper_case_globals)]
+pub static malloc_conf: &[u8] = b"prof:true,prof_active:true,lg_prof_sample:19\0";
+
+#[cfg(any(feature = "profiling-heap", feature = "profiling-pyroscope"))]
 mod profiling;
 
 mod apps;
@@ -13,14 +33,6 @@ mod services;
 mod tls;
 
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
-
-#[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
-
-#[cfg(all(feature = "profiling", target_env = "gnu"))]
-#[unsafe(export_name = "malloc_conf")]
-#[allow(non_upper_case_globals)]
-pub static malloc_conf: &[u8] = b"prof:true,prof_active:true,lg_prof_sample:19\0";
 
 fn main() -> anyhow::Result<()> {
     let (non_blocking, _guard) = tracing_appender::non_blocking(::std::io::stdout());
@@ -42,7 +54,7 @@ fn main() -> anyhow::Result<()> {
 
     tracing::debug!("Configuration: {:?}", config);
 
-    #[cfg(feature = "profiling")]
+    #[cfg(feature = "profiling-pyroscope")]
     let _agent = profiling::create_pyroscope_agent(&config);
 
     // Cheat our way out of not being able to run async code
@@ -50,12 +62,12 @@ fn main() -> anyhow::Result<()> {
 
     let storage = rt.block_on(async {
         match &config.redis_url {
-            Some(url) => ::std::sync::Arc::new(
+            Some(url) => ksbh_core::KsbhArc::new(
                 ksbh_core::Storage::new_with_redis_client_provider(url)
                     .await
                     .expect("Failed to create storage"),
             ),
-            None => ::std::sync::Arc::new(ksbh_core::Storage::empty()),
+            None => ksbh_core::KsbhArc::new(ksbh_core::Storage::empty()),
         }
     });
 

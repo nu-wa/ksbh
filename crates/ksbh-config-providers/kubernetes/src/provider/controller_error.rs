@@ -1,22 +1,19 @@
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
 pub enum ControllerError {
-    KubeError(kube::Error),
+    #[error("{0}")]
+    KubeError(#[source] kube::Error),
+    #[error("{0}")]
     InvalidIngress(::std::string::String),
-}
-
-impl ::std::error::Error for ControllerError {}
-
-impl ::std::fmt::Display for ControllerError {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        write!(
-            f,
-            "ControllerError: '{}'",
-            match self {
-                ControllerError::KubeError(e) => e.to_string(),
-                ControllerError::InvalidIngress(e) => e.to_string(),
-            }
-        )
-    }
+    #[error(
+        "cross-namespace secret_ref denied: module='{module}', secret='{secret_name}', \
+         secret_namespace='{secret_namespace}', ksbh_namespace='{ksbh_namespace}'"
+    )]
+    CrossNamespaceSecretsDenied {
+        module: ::std::string::String,
+        secret_name: ::std::string::String,
+        secret_namespace: ::std::string::String,
+        ksbh_namespace: ::std::string::String,
+    },
 }
 
 impl From<kube::Error> for ControllerError {

@@ -19,9 +19,16 @@ lazy_static::lazy_static! {
     pub static ref MODULE_EXEC_TIME: prometheus::HistogramVec = prometheus::register_histogram_vec!(
         "ksbh_module_exec_time",
         "Execution time per plugin",
-        &["module_name", "global", "sent_reply"],
+        &["module_name", "global", "module_replied", "stage"],
         vec![0.0001, 0.0005, 0.001, 0.005, 0.01, 0.05, 0.1, 0.5]
     ).expect("Failed to register MODULE_EXEC_TIME metric - metrics subsystem may be broken");
+
+    pub static ref STAGE_DURATION_SECONDS: prometheus::HistogramVec = prometheus::register_histogram_vec!(
+        "ksbh_stage_duration_seconds",
+        "Wall-clock duration of each pipeline stage",
+        &["stage"],
+        vec![0.0001, 0.0005, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5]
+    ).expect("Failed to register STAGE_DURATION_SECONDS metric - metrics subsystem may be broken");
 
     pub static ref RUNTIME_ACTIVE_INGRESSES: prometheus::IntGauge = prometheus::register_int_gauge!(
         "ksbh_runtime_active_ingresses",

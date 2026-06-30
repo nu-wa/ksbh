@@ -1,6 +1,13 @@
 use ksbh_modules_abi::types::{
-    KSBHBytes, KSBHKVString, KSBHModuleDecision, KSBHSliceKVStrings, KSBHString, ModuleResponse,
+    KSBHBytes, KSBHKVString, KSBHModuleDecision, KSBHSliceKVStrings, KSBHSliceStrings, KSBHString,
+    ModuleResponse,
 };
+
+#[derive(Debug, Default)]
+pub struct RequestModifications {
+    pub headers: Vec<(String, Option<String>)>,
+    pub body: Option<Vec<u8>>,
+}
 
 #[repr(C)]
 pub struct SdkOwnedModuleResponse {
@@ -10,10 +17,16 @@ pub struct SdkOwnedModuleResponse {
     header_entries: Box<[ksbh_modules_abi::types::KSBHKVString]>,
     header_key_owners: Vec<Box<[u8]>>,
     header_value_owners: Vec<Box<[u8]>>,
+    modified_header_entries: Box<[KSBHKVString]>,
+    modified_header_key_owners: Vec<Box<[u8]>>,
+    modified_header_value_owners: Vec<Box<[u8]>>,
+    removed_header_entries: Box<[KSBHString]>,
+    removed_header_key_owners: Vec<Box<[u8]>>,
+    modified_body_owner: Option<Box<[u8]>>,
 }
 
 impl SdkOwnedModuleResponse {
-    pub fn new(
+    fn new(
         decision: KSBHModuleDecision,
         header_map: Option<http::HeaderMap>,
         body_owner: Option<Vec<u8>>,
@@ -75,11 +88,29 @@ impl SdkOwnedModuleResponse {
                     len: header_entries.len(),
                 },
                 status_code: status_code.unwrap_or(http::StatusCode::OK).as_u16(),
+                modified_headers: KSBHSliceKVStrings {
+                    ptr: std::ptr::null(),
+                    len: 0,
+                },
+                removed_headers: KSBHSliceStrings {
+                    ptr: std::ptr::null(),
+                    len: 0,
+                },
+                modified_body: KSBHBytes {
+                    ptr: std::ptr::null(),
+                    len: 0,
+                },
             },
             body_owner: body_owner.map(|b| b.into_boxed_slice()),
             header_entries,
             header_key_owners,
             header_value_owners,
+            modified_header_entries: Box::new([]),
+            modified_header_key_owners: vec![],
+            modified_header_value_owners: vec![],
+            removed_header_entries: Box::new([]),
+            removed_header_key_owners: vec![],
+            modified_body_owner: None,
         }
     }
 
@@ -108,10 +139,122 @@ impl SdkOwnedModuleResponse {
         }
     }
 
-    pub fn to_abi(self) -> *const ModuleResponse {
+    pub fn new_pass(_module_name: &str) -> Self {
+        Self::new_empty(Some(KSBHModuleDecision::Pass))
+    }
+
+    pub fn new_stop(_module_name: &str, response: Option<http::Response<bytes::Bytes>>) -> Self {
+        Self::from_http_response(Some(KSBHModuleDecision::Stop), response)
+    }
+
+    pub fn new_error(_module_name: &str, response: Option<http::Response<bytes::Bytes>>) -> Self {
+        Self::from_http_response(Some(KSBHModuleDecision::Error), response)
+    }
+
+    pub fn new_pass_modified(_module_name: &str, modifications: RequestModifications) -> Self {
+        let mut set_entries: Vec<KSBHKVString> = vec![];
+        let mut set_key_owners: Vec<Box<[u8]>> = vec![];
+        let mut set_value_owners: Vec<Box<[u8]>> = vec![];
+        let mut remove_entries: Vec<KSBHString> = vec![];
+        let mut remove_key_owners: Vec<Box<[u8]>> = vec![];
+
+        for (name, value) in modifications.headers {
+            match value {
+                Some(v) => {
+                    let key_box = name.into_bytes().into_boxed_slice();
+                    let value_box = v.into_bytes().into_boxed_slice();
+
+                    set_entries.push(KSBHKVString {
+                        key: KSBHString {
+                            inner: KSBHBytes {
+                                ptr: key_box.as_ptr(),
+                                len: key_box.len(),
+                            },
+                        },
+                        value: KSBHString {
+                            inner: KSBHBytes {
+                                ptr: value_box.as_ptr(),
+                                len: value_box.len(),
+                            },
+                        },
+                    });
+
+                    set_key_owners.push(key_box);
+                    set_value_owners.push(value_box);
+                }
+                None => {
+                    let key_box = name.into_bytes().into_boxed_slice();
+
+                    remove_entries.push(KSBHString {
+                        inner: KSBHBytes {
+                            ptr: key_box.as_ptr(),
+                            len: key_box.len(),
+                        },
+                    });
+
+                    remove_key_owners.push(key_box);
+                }
+            }
+        }
+
+        let set_slice = set_entries.into_boxed_slice();
+        let remove_slice = remove_entries.into_boxed_slice();
+
+        let modified_headers_ptr = set_slice.as_ptr();
+        let modified_headers_len = set_slice.len();
+        let removed_headers_ptr = remove_slice.as_ptr();
+        let removed_headers_len = remove_slice.len();
+
+        let modified_body_owner = modifications.body.map(|b| b.into_boxed_slice());
+        let modified_body = match &modified_body_owner {
+            Some(body) => KSBHBytes {
+                ptr: body.as_ptr(),
+                len: body.len(),
+            },
+            None => KSBHBytes {
+                ptr: std::ptr::null(),
+                len: 0,
+            },
+        };
+
+        Self {
+            abi: ModuleResponse {
+                body: KSBHBytes {
+                    ptr: std::ptr::null(),
+                    len: 0,
+                },
+                decision: KSBHModuleDecision::PassModified,
+                headers: KSBHSliceKVStrings {
+                    ptr: modified_headers_ptr,
+                    len: modified_headers_len,
+                },
+                status_code: 0,
+                modified_headers: KSBHSliceKVStrings {
+                    ptr: modified_headers_ptr,
+                    len: modified_headers_len,
+                },
+                removed_headers: KSBHSliceStrings {
+                    ptr: removed_headers_ptr,
+                    len: removed_headers_len,
+                },
+                modified_body,
+            },
+            body_owner: None,
+            header_entries: Box::new([]),
+            header_key_owners: vec![],
+            header_value_owners: vec![],
+            modified_header_entries: set_slice,
+            modified_header_key_owners: set_key_owners,
+            modified_header_value_owners: set_value_owners,
+            removed_header_entries: remove_slice,
+            removed_header_key_owners: remove_key_owners,
+            modified_body_owner,
+        }
+    }
+
+    pub fn to_abi(self) -> *mut ModuleResponse {
         let owned_ptr = Box::into_raw(Box::new(self));
-        let abi_ptr = unsafe { &(*owned_ptr).abi as *const ModuleResponse };
-        abi_ptr
+        owned_ptr as *mut ModuleResponse
     }
 }
 

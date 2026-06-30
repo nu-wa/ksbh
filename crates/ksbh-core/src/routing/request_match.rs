@@ -1,12 +1,11 @@
 #[derive(Debug, Clone)]
 pub struct RequestMatchModule {
-    pub name: ::std::sync::Arc<ksbh_types::KsbhStr>,
-    pub mod_spec: ::std::sync::Arc<crate::modules::ModuleConfigurationSpec>,
-    pub config_values: crate::modules::ModuleConfigurationValues,
-    pub config_kv_slice: ::std::sync::Arc<Vec<crate::modules::runtime::ModuleKvSlice>>,
+    pub name: crate::KsbhArc<ksbh_types::KsbhStr>,
+    pub mod_spec: crate::KsbhArc<crate::modules::ModuleConfigurationSpec>,
+    pub config_blob: crate::KsbhArc<crate::KsbhVec<u8>>,
 }
 
-pub type RequestMatchModules = ::std::sync::Arc<[RequestMatchModule]>;
+pub type RequestMatchModules = crate::KsbhArc<[RequestMatchModule]>;
 
 #[derive(Debug, Clone)]
 pub struct RequestMatch {

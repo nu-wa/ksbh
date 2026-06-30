@@ -4,13 +4,13 @@ version = "0.1.0"
 edition = "2024"
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 base64 = { workspace = true }
 serde = { workspace = true }
 rmp-serde = { workspace = true }
-scc = { workspace = true }
+dashmap = { workspace = true }
 bytes = { workspace = true }
 http = { workspace = true }
 tracing = { workspace = true }
@@ -38,3 +38,11 @@ features = ["reqwest-blocking", "rustls-tls", "timing-resistant-secret-traits"]
 workspace = true
 default-features = false
 features = ["blocking", "json", "rustls-tls"]
+
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "oidc"
+harness = false
+path = "benches/oidc.rs"

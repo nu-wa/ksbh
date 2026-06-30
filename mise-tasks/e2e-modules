@@ -16,7 +16,7 @@ if [ "${KSBH_CI_USE_PREBUILT:-false}" = "true" ]; then
     "${test_bin}" --nocapture --test-threads=1
   done
 else
-  cargo test --manifest-path crates/Cargo.toml -p tests \
-    --test binary_pow_e2e --test binary_oidc_e2e \
-    -- --test-threads=1
+  cargo nextest run --profile ci \
+    -E 'binary(=binary_pow_e2e) | binary(=binary_oidc_e2e)' \
+    --no-fail-fast
 fi

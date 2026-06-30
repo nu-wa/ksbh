@@ -10,7 +10,11 @@ pub mod modules;
 pub mod proxy;
 pub mod routing;
 pub mod storage;
+pub mod traits;
+pub mod upstream;
 pub mod utils;
+
+pub use ksbh_types::{KsbhArc, KsbhVec};
 
 pub use config::Config;
 pub use notify;

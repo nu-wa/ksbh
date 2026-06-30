@@ -803,7 +803,7 @@ pub async fn create_robots_module(
         client,
         ModuleConfigurationInput {
             module_name,
-            module_type: "RobotsDotTXT",
+            module_type: "robots-dot-txt",
             weight: 100,
             global: false,
             requires_body: false,
@@ -837,7 +837,7 @@ pub async fn create_pow_module(
         client,
         ModuleConfigurationInput {
             module_name,
-            module_type: "POW",
+            module_type: "proof-of-work",
             weight: 100,
             global: false,
             requires_body: true,
@@ -853,7 +853,7 @@ pub async fn create_http_to_https_module(client: &kube::Client, module_name: &st
         client,
         ModuleConfigurationInput {
             module_name,
-            module_type: "HttpToHttps",
+            module_type: "http-to-https",
             weight: 100,
             global,
             requires_body: false,

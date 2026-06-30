@@ -1,0 +1,31 @@
+apiVersion: modules.ksbh.rs/v1
+kind: ModuleConfiguration
+metadata:
+  name: multiservice-pow
+  labels:
+    test: multiservice
+spec:
+  name: multiservice-pow
+  type: proof-of-work
+  weight: 100
+  global: false
+  requiresBody: true
+  secretRef:
+    name: multiservice-pow-secret
+    namespace: ksbh
+---
+apiVersion: modules.ksbh.rs/v1
+kind: ModuleConfiguration
+metadata:
+  name: multiservice-robots
+  labels:
+    test: multiservice
+spec:
+  name: multiservice-robots
+  type: robots-dot-txt
+  weight: 200
+  global: true
+  requiresBody: false
+  secretRef:
+    name: multiservice-robots-secret
+    namespace: ksbh

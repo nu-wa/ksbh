@@ -11,62 +11,18 @@
 //! in any of these is invisible to the HTTP-level bench (vegeta) but
 //! compounds across millions of requests.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 
-use async_trait::async_trait;
-use bytes::Bytes;
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
-use hashbrown::HashMap;
-use http::{HeaderMap, HeaderName, HeaderValue, Response, StatusCode, Uri};
-use ksbh_types::prelude::{ProxyProviderError, ProxyProviderSession};
+use criterion::{BatchSize, Criterion, black_box, criterion_group, criterion_main};
+use http::{HeaderMap, HeaderName, HeaderValue, Method};
 
+use ksbh_core::proxy::ClientInformation;
+use ksbh_core::proxy::stages::header_injector::{
+    compose_forwarded_header_value, forwarded_header_entry,
+};
 use ksbh_core::routing::hosts::HostPaths;
 use ksbh_core::routing::service_backend::{RoutingDestination, Upstream};
-
-// ── Minimal session mock for bench ──────────────────────────────────
-
-struct BenchSession {
-    headers: HeaderMap,
-    client_addr: Option<IpAddr>,
-}
-
-#[async_trait]
-impl ProxyProviderSession for BenchSession {
-    fn headers(&self) -> http::request::Parts {
-        unimplemented!("bench only")
-    }
-    fn header_map(&self) -> &HeaderMap {
-        &self.headers
-    }
-    fn get_header(&self, _name: HeaderName) -> Option<&HeaderValue> {
-        None
-    }
-    fn set_request_uri(&mut self, _uri: Uri) {}
-    fn server_addr(&self) -> Option<SocketAddr> {
-        None
-    }
-    fn response_written(&self) -> bool {
-        false
-    }
-    fn response_status(&self) -> Option<StatusCode> {
-        None
-    }
-    fn response_sent(&self) -> bool {
-        false
-    }
-    fn client_addr(&self) -> Option<IpAddr> {
-        self.client_addr
-    }
-    async fn write_response(
-        &mut self,
-        _response: Response<Bytes>,
-    ) -> Result<(), ProxyProviderError> {
-        Ok(())
-    }
-    async fn read_request_body(&mut self) -> Result<Option<Bytes>, ProxyProviderError> {
-        Ok(None)
-    }
-}
+use ksbh_types::{KsbhHashMap, KsbhStr, KsbhVec};
 
 // ── 1. get_cookie_domain (PSL lookup) ───────────────────────────────
 
@@ -88,59 +44,24 @@ fn bench_cookie_domain(c: &mut Criterion) {
     });
 }
 
-// ── 2. get_client_ip_from_session (IP parsing + fallback) ──────────
-
-use ksbh_core::utils::get_client_ip_from_session;
-
-fn bench_client_ip(c: &mut Criterion) {
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        HeaderName::from_static("x-forwarded-for"),
-        "10.0.0.1, 192.168.1.1".parse().unwrap(),
-    );
-    headers.insert(
-        HeaderName::from_static("x-real-ip"),
-        "10.0.0.1".parse().unwrap(),
-    );
-
-    let session = BenchSession {
-        headers,
-        client_addr: Some("127.0.0.1".parse().unwrap()),
-    };
-
-    c.bench_function("get_client_ip_from_session/trusted", |b| {
-        b.iter(|| {
-            let _ =
-                black_box(get_client_ip_from_session(black_box(&session), black_box(true)));
-        })
-    });
-
-    c.bench_function("get_client_ip_from_session/untrusted", |b| {
-        b.iter(|| {
-            let _ =
-                black_box(get_client_ip_from_session(black_box(&session), black_box(false)));
-        })
-    });
-}
-
-// ── 3. HostPaths::find (path routing) ───────────────────────────────
+// ── 2. HostPaths::find (path routing) ───────────────────────────────
 
 fn bench_host_paths_find(c: &mut Criterion) {
-    let mut exact: HashMap<_, _> = HashMap::new();
+    let mut exact: KsbhHashMap<KsbhStr, RoutingDestination> = KsbhHashMap::new();
     exact.insert(
-        "exact-match".into(),
+        KsbhStr::from("exact-match"),
         RoutingDestination::Upstream(Upstream {
-            name: "svc-exact".into(),
+            name: KsbhStr::from("svc-exact"),
             port: 8080,
         }),
     );
 
-    let mut prefix: Vec<(_, RoutingDestination)> = Vec::new();
+    let mut prefix: KsbhVec<(KsbhStr, RoutingDestination)> = KsbhVec::new();
     for i in 0..100 {
         prefix.push((
-            format!("/api/v{}/users", i).into(),
+            KsbhStr::from(format!("/api/v{}/users", i)),
             RoutingDestination::Upstream(Upstream {
-                name: format!("svc-{}", i).into(),
+                name: KsbhStr::from(format!("svc-{}", i)),
                 port: 8080,
             }),
         ));
@@ -149,7 +70,7 @@ fn bench_host_paths_find(c: &mut Criterion) {
     let hp = HostPaths {
         exact,
         prefix,
-        implementation_specific: Vec::new(),
+        implementation_specific: KsbhVec::new(),
     };
 
     let paths = [
@@ -176,9 +97,7 @@ fn bench_host_paths_find(c: &mut Criterion) {
     });
 }
 
-// ── 4. stable_filtered_header_hash (Blake3 header fingerprint) ─────
-
-use ksbh_core::proxy::ClientInformation;
+// ── 3. stable_filtered_header_hash (Blake3 header fingerprint) ─────
 
 fn bench_header_hash(c: &mut Criterion) {
     // Simulate a realistic set of request headers.
@@ -218,28 +137,28 @@ fn bench_header_hash(c: &mut Criterion) {
     });
 }
 
-// ── 5. compose_forwarded_header_value (header assembly) ────────────
-
-use ksbh_core::proxy::service::ProxyService;
+// ── 4. compose_forwarded_header_value (header assembly) ────────────
 
 fn bench_forwarded_header_compose(c: &mut Criterion) {
-    let existing =
-        HeaderValue::from_static("10.0.0.1, 192.168.1.1");
+    let existing = HeaderValue::from_static("10.0.0.1, 192.168.1.1");
     let appended = "172.16.0.1";
 
-    c.bench_function("compose_forwarded_header_value/trusted_with_existing", |b| {
-        b.iter(|| {
-            let _ = black_box(ProxyService::compose_forwarded_header_value(
-                black_box(Some(&existing)),
-                black_box(appended),
-                black_box(true),
-            ));
-        })
-    });
+    c.bench_function(
+        "compose_forwarded_header_value/trusted_with_existing",
+        |b| {
+            b.iter(|| {
+                let _ = black_box(compose_forwarded_header_value(
+                    black_box(Some(&existing)),
+                    black_box(appended),
+                    black_box(true),
+                ));
+            })
+        },
+    );
 
     c.bench_function("compose_forwarded_header_value/untrusted", |b| {
         b.iter(|| {
-            let _ = black_box(ProxyService::compose_forwarded_header_value(
+            let _ = black_box(compose_forwarded_header_value(
                 black_box(Some(&existing)),
                 black_box(appended),
                 black_box(false),
@@ -249,7 +168,7 @@ fn bench_forwarded_header_compose(c: &mut Criterion) {
 
     c.bench_function("compose_forwarded_header_value/no_existing", |b| {
         b.iter(|| {
-            let _ = black_box(ProxyService::compose_forwarded_header_value(
+            let _ = black_box(compose_forwarded_header_value(
                 black_box(None),
                 black_box(appended),
                 black_box(true),
@@ -258,7 +177,7 @@ fn bench_forwarded_header_compose(c: &mut Criterion) {
     });
 }
 
-// ── 6. forwarded_header_entry (RFC 7239 Forwarded) ─────────────────
+// ── 5. forwarded_header_entry (RFC 7239 Forwarded) ─────────────────
 
 fn bench_forwarded_header_entry(c: &mut Criterion) {
     let ipv4 = Some(IpAddr::from([10, 0, 0, 1]));
@@ -266,7 +185,7 @@ fn bench_forwarded_header_entry(c: &mut Criterion) {
 
     c.bench_function("forwarded_header_entry/ipv4", |b| {
         b.iter(|| {
-            let _ = black_box(ProxyService::forwarded_header_entry(
+            let _ = black_box(forwarded_header_entry(
                 black_box(ipv4),
                 black_box("https"),
                 black_box("bench.local"),
@@ -276,7 +195,7 @@ fn bench_forwarded_header_entry(c: &mut Criterion) {
 
     c.bench_function("forwarded_header_entry/ipv6", |b| {
         b.iter(|| {
-            let _ = black_box(ProxyService::forwarded_header_entry(
+            let _ = black_box(forwarded_header_entry(
                 black_box(ipv6),
                 black_box("https"),
                 black_box("bench.local"),
@@ -285,32 +204,118 @@ fn bench_forwarded_header_entry(c: &mut Criterion) {
     });
 }
 
-// ── 7. header_has_token (comma-split + case-insensitive match) ─────
-//
-// BLOCKED: lives in `pingora_bridge.rs` which has pre-existing compilation
-// errors (`.provider` field + `PingoraWrapper` re-export). Uncomment once
-// those are fixed.
-//
-// fn bench_header_has_token(c: &mut Criterion) { ... }
-// use ksbh_core::proxy::pingora_bridge::ProxyService;
-// → ProxyService::header_has_token(...)
+// ── 6. header_has_token (comma-split + case-insensitive match) ─────
 
-// ── 8. normalize_cookie_header_for_upstream ────────────────────────
-//
-// Skipped: requires a mutable `pingora_http::RequestHeader` which is
-// complex to construct in a bench. The merge logic (collect → filter_map
-// → join → reinsert) is benchmarked implicitly via the header_has_token
-// and compose_forwarded_header_value benches above (same patterns:
-// HeaderMap iteration, string trimming, value recombination).
+fn bench_header_has_token(c: &mut Criterion) {
+    use ksbh_types::requests::http_request::header_has_token;
+
+    let mut headers = HeaderMap::new();
+    headers.insert("host", "bench.local".parse().unwrap());
+    headers.insert("connection", "keep-alive, Upgrade".parse().unwrap());
+    headers.insert("user-agent", "vegeta/12.12.0".parse().unwrap());
+    headers.insert("accept-encoding", "gzip, deflate, br".parse().unwrap());
+    headers.insert("cookie", "session=abc123".parse().unwrap());
+
+    c.bench_function("header_has_token/connection_hit", |b| {
+        b.iter(|| {
+            let _ = black_box(header_has_token(
+                black_box(&headers),
+                black_box(http::header::CONNECTION),
+                black_box("upgrade"),
+            ));
+        })
+    });
+
+    c.bench_function("header_has_token/connection_miss", |b| {
+        b.iter(|| {
+            let _ = black_box(header_has_token(
+                black_box(&headers),
+                black_box(http::header::CONNECTION),
+                black_box("close"),
+            ));
+        })
+    });
+
+    c.bench_function("header_has_token/ua_hit", |b| {
+        b.iter(|| {
+            let _ = black_box(header_has_token(
+                black_box(&headers),
+                black_box(http::header::USER_AGENT),
+                black_box("vegeta/12.12.0"),
+            ));
+        })
+    });
+}
+
+// ── 7. normalize_cookie_header_for_upstream ────────────────────────
+
+fn bench_normalize_cookie_header_for_upstream(c: &mut Criterion) {
+    use ksbh_core::proxy::stages::header_injector::normalize_cookie_header_for_upstream;
+
+    let make_request = |cookies: &[&str]| -> pingora_http::RequestHeader {
+        let mut req = pingora_http::RequestHeader::build_no_case(Method::GET, b"/", Some(4))
+            .expect("request build should succeed");
+        req.insert_header(http::header::HOST, HeaderValue::from_static("bench.local"))
+            .expect("insert host should succeed");
+        req.insert_header(
+            http::header::USER_AGENT,
+            HeaderValue::from_static("vegeta/12.12.0"),
+        )
+        .expect("insert user-agent should succeed");
+        for c in cookies {
+            req.append_header(http::header::COOKIE, *c)
+                .expect("append cookie should succeed");
+        }
+        req
+    };
+
+    c.bench_function("normalize_cookie_header_for_upstream/single", |b| {
+        b.iter_batched(
+            || make_request(&["session=abc123"]),
+            |mut req| {
+                let _ = black_box(normalize_cookie_header_for_upstream(black_box(&mut req)));
+            },
+            BatchSize::SmallInput,
+        )
+    });
+
+    c.bench_function("normalize_cookie_header_for_upstream/many", |b| {
+        b.iter_batched(
+            || {
+                make_request(&[
+                    "ksbh=abc",
+                    "authentik_session=def",
+                    "session=xyz",
+                    "csrftoken=token123",
+                    "pref=dark",
+                ])
+            },
+            |mut req| {
+                let _ = black_box(normalize_cookie_header_for_upstream(black_box(&mut req)));
+            },
+            BatchSize::SmallInput,
+        )
+    });
+
+    c.bench_function("normalize_cookie_header_for_upstream/no_cookies", |b| {
+        b.iter_batched(
+            || make_request(&[]),
+            |mut req| {
+                let _ = black_box(normalize_cookie_header_for_upstream(black_box(&mut req)));
+            },
+            BatchSize::SmallInput,
+        )
+    });
+}
 
 criterion_group!(
     benches,
     bench_cookie_domain,
-    bench_client_ip,
     bench_host_paths_find,
     bench_header_hash,
     bench_forwarded_header_compose,
     bench_forwarded_header_entry,
-    // bench_header_has_token,  // BLOCKED: pingora_bridge.rs compilation
+    bench_header_has_token,
+    bench_normalize_cookie_header_for_upstream,
 );
 criterion_main!(benches);

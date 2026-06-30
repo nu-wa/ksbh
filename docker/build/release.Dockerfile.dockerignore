@@ -1,6 +1,8 @@
 **
 !crates/
 !crates/**
+crates/target/
+crates/target/**
 !docker/
 !docker/build/
 !docker/build/release-entrypoint.sh

@@ -1,0 +1,22 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: two-hosts-app-ingress
+  namespace: ksbh
+  labels:
+    test: two-hosts
+  annotations:
+    ksbh.rs/modules: two-hosts-app-pow
+spec:
+  ingressClassName: ksbh
+  rules:
+    - host: app.two-hosts.test.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: e2e-httpbin
+                port:
+                  number: 80

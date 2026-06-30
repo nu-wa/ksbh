@@ -114,7 +114,6 @@ impl From<std::array::TryFromSliceError> for ModuleError {
     }
 }
 
-
 impl From<String> for ModuleError {
     fn from(message: String) -> Self {
         Self::critical(anyhow::anyhow!(message))

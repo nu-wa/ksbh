@@ -1,3 +1,5 @@
+use std::net::SocketAddr;
+
 #[derive(Debug)]
 pub struct BinaryFixture {
     config_path: ::std::path::PathBuf,
@@ -23,7 +25,10 @@ impl BinaryFixture {
     ) -> Result<Self, Box<dyn ::std::error::Error + Send + Sync>> {
         let temp_dir = tempfile::Builder::new()
             .prefix(&format!("ksbh-binary-{name}-"))
-            .tempdir()?;
+            .tempdir_in("/private/tmp")
+            .map_err(|error| -> Box<dyn ::std::error::Error + Send + Sync> {
+                format!("failed to create BinaryFixture temp dir: {error}").into()
+            })?;
 
         let config_path = temp_dir.path().join("routing.yaml");
         let modules_dir = temp_dir.path().join("modules");
@@ -33,16 +38,63 @@ impl BinaryFixture {
         let stdout_path = temp_dir.path().join("stdout.log");
         let stderr_path = temp_dir.path().join("stderr.log");
 
-        ::std::fs::create_dir_all(&modules_dir)?;
-        ::std::fs::create_dir_all(&static_dir)?;
-        ::std::fs::write(&config_path, routing_yaml)?;
-        write_default_tls_files(&tls_cert_path, &tls_key_path)?;
+        ::std::fs::create_dir_all(&modules_dir).map_err(
+            |error| -> Box<dyn ::std::error::Error + Send + Sync> {
+                format!(
+                    "failed to create modules dir {}: {error}",
+                    modules_dir.display()
+                )
+                .into()
+            },
+        )?;
+        ::std::fs::create_dir_all(&static_dir).map_err(
+            |error| -> Box<dyn ::std::error::Error + Send + Sync> {
+                format!(
+                    "failed to create static dir {}: {error}",
+                    static_dir.display()
+                )
+                .into()
+            },
+        )?;
+        ::std::fs::write(&config_path, routing_yaml).map_err(
+            |error| -> Box<dyn ::std::error::Error + Send + Sync> {
+                format!(
+                    "failed to write routing config {}: {error}",
+                    config_path.display()
+                )
+                .into()
+            },
+        )?;
+        write_self_signed_tls_files(&tls_cert_path, &tls_key_path, &["localhost", "127.0.0.1"])
+            .map_err(|error| -> Box<dyn ::std::error::Error + Send + Sync> {
+                format!(
+                    "failed to write default TLS files {} and {}: {error}",
+                    tls_cert_path.display(),
+                    tls_key_path.display()
+                )
+                .into()
+            })?;
 
-        let http_port = find_free_port()?;
-        let https_port = find_free_port()?;
-        let internal_port = find_free_port()?;
-        let metrics_port = find_free_port()?;
-        let profiling_port = find_free_port()?;
+        let http_port =
+            find_free_port().map_err(|error| -> Box<dyn ::std::error::Error + Send + Sync> {
+                format!("failed to reserve HTTP port: {error}").into()
+            })?;
+        let https_port =
+            find_free_port().map_err(|error| -> Box<dyn ::std::error::Error + Send + Sync> {
+                format!("failed to reserve HTTPS port: {error}").into()
+            })?;
+        let internal_port =
+            find_free_port().map_err(|error| -> Box<dyn ::std::error::Error + Send + Sync> {
+                format!("failed to reserve internal port: {error}").into()
+            })?;
+        let metrics_port =
+            find_free_port().map_err(|error| -> Box<dyn ::std::error::Error + Send + Sync> {
+                format!("failed to reserve metrics port: {error}").into()
+            })?;
+        let profiling_port =
+            find_free_port().map_err(|error| -> Box<dyn ::std::error::Error + Send + Sync> {
+                format!("failed to reserve profiling port: {error}").into()
+            })?;
 
         Ok(Self {
             config_path,
@@ -108,6 +160,13 @@ impl BinaryFixture {
         format!("https://{}", self.https_addr)
     }
 
+    pub fn https_port(&self) -> u16 {
+        self.https_addr
+            .rsplit_once(':')
+            .and_then(|(_, port)| port.parse().ok())
+            .expect("fixture https addr must include a port")
+    }
+
     pub fn internal_base_addr(&self) -> ::std::string::String {
         format!("http://{}", self.internal_addr)
     }
@@ -140,6 +199,34 @@ pub fn build_http_client() -> reqwest::Client {
         .timeout(tokio::time::Duration::from_secs(5))
         .build()
         .expect("failed to create reqwest client for binary integration tests")
+}
+
+pub fn build_https_client_with_resolve(domain: &str, addr: SocketAddr) -> reqwest::Client {
+    reqwest::Client::builder()
+        .resolve(domain, addr)
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(tokio::time::Duration::from_secs(5))
+        .build()
+        .expect("failed to create resolved reqwest client for binary integration tests")
+}
+
+pub fn build_https_client_with_resolve_and_root(
+    domain: &str,
+    addr: SocketAddr,
+    cert_path: &::std::path::Path,
+) -> Result<reqwest::Client, Box<dyn ::std::error::Error + Send + Sync>> {
+    let cert_pem = ::std::fs::read(cert_path)?;
+    let certificate = reqwest::Certificate::from_pem(&cert_pem)?;
+
+    reqwest::Client::builder()
+        .resolve(domain, addr)
+        .add_root_certificate(certificate)
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(tokio::time::Duration::from_secs(5))
+        .build()
+        .map_err(|error| -> Box<dyn ::std::error::Error + Send + Sync> {
+            format!("failed to create resolved reqwest client with root cert: {error}").into()
+        })
 }
 
 pub async fn get(
@@ -184,6 +271,32 @@ pub async fn wait_for_status(
                     path
                 );
             }
+            Err(error) => {
+                last_error = format!(
+                    "request failed while waiting for {}{}: {}",
+                    base_addr, path, error
+                );
+            }
+        }
+
+        tokio::time::sleep(tokio::time::Duration::from_millis(250)).await;
+    }
+
+    Err(last_error)
+}
+
+pub async fn wait_for_response(
+    client: &reqwest::Client,
+    base_addr: &str,
+    path: &str,
+) -> Result<reqwest::Response, ::std::string::String> {
+    let start = tokio::time::Instant::now();
+    let timeout = tokio::time::Duration::from_secs(20);
+    let mut last_error = ::std::string::String::new();
+
+    while start.elapsed() < timeout {
+        match get(client, base_addr, path).await {
+            Ok(response) => return Ok(response),
             Err(error) => {
                 last_error = format!(
                     "request failed while waiting for {}{}: {}",
@@ -245,22 +358,47 @@ pub async fn wait_for_host_body(
 }
 
 fn find_free_port() -> Result<u16, Box<dyn ::std::error::Error + Send + Sync>> {
-    let listener = ::std::net::TcpListener::bind("127.0.0.1:0")?;
-    let port = listener.local_addr()?.port();
+    let listener = ::std::net::TcpListener::bind("127.0.0.1:0").map_err(
+        |error| -> Box<dyn ::std::error::Error + Send + Sync> {
+            format!("failed to bind ephemeral port: {error}").into()
+        },
+    )?;
+    let port = listener
+        .local_addr()
+        .map_err(|error| -> Box<dyn ::std::error::Error + Send + Sync> {
+            format!("failed to read listener address: {error}").into()
+        })?
+        .port();
     drop(listener);
     Ok(port)
 }
 
-fn write_default_tls_files(
+pub fn write_self_signed_tls_files(
     cert_path: &::std::path::Path,
     key_path: &::std::path::Path,
+    subject_alt_names: &[&str],
 ) -> Result<(), Box<dyn ::std::error::Error + Send + Sync>> {
-    let cert =
-        rcgen::generate_simple_self_signed(vec!["localhost".to_string(), "127.0.0.1".to_string()])?;
+    let cert = rcgen::generate_simple_self_signed(
+        subject_alt_names
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect::<Vec<_>>(),
+    )
+    .map_err(|error| -> Box<dyn ::std::error::Error + Send + Sync> {
+        format!("failed to generate self-signed cert: {error}").into()
+    })?;
     let cert_pem = cert.cert.pem();
     let key_pem = cert.key_pair.serialize_pem();
-    ::std::fs::write(cert_path, cert_pem)?;
-    ::std::fs::write(key_path, key_pem)?;
+    ::std::fs::write(cert_path, cert_pem).map_err(
+        |error| -> Box<dyn ::std::error::Error + Send + Sync> {
+            format!("failed to write cert file {}: {error}", cert_path.display()).into()
+        },
+    )?;
+    ::std::fs::write(key_path, key_pem).map_err(
+        |error| -> Box<dyn ::std::error::Error + Send + Sync> {
+            format!("failed to write key file {}: {error}", key_path.display()).into()
+        },
+    )?;
     Ok(())
 }
 
