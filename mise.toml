@@ -1,7 +1,7 @@
 min_version = "2026.6.10"
 
 [tools]
-rust = "1.92.0"
+rust = "1.97.0"
 "github:orhun/git-cliff" = "2.13.1"
 "github:endevco/aube" = "1.17.1"
 "github:jdx/hk" = "1.46.0"
@@ -16,310 +16,27 @@ python.github_attestations = false
 [tasks."build-rust"]
 description = "Build Rust binaries and support libraries used by CI"
 sources = [
-  "crates/Cargo.toml",
-  "crates/Cargo.lock",
+  "Cargo.toml",
+  "Cargo.lock",
   "crates/**/Cargo.toml",
   "crates/**/src/**/*.rs",
   "crates/ksbh-ui/static/css/**/*.css",
 ]
-outputs = ["crates/target/debug/ksbh", "crates/target/debug/ksbh-bench"]
+outputs = ["crates/target/debug/ksbh"]
 run = """
-cargo build --manifest-path crates/Cargo.toml -p ksbh -p ksbh-bench
+cargo build
 """
 
-[tasks."bump-version"]
-description = "Bump Rust workspace and Helm chart versions"
-run = "bash mise-tasks/bump-version"
-
-[tasks."compile-test-binaries"]
-description = "Compile Rust test binaries without running them"
-depends = ["build-rust"]
-sources = [
-  "crates/Cargo.toml",
-  "crates/Cargo.lock",
-  "crates/**/Cargo.toml",
-  "crates/**/src/**/*.rs",
-  "crates/tests/tests/**/*.rs",
-]
-run = """
-cargo build --manifest-path crates/Cargo.toml --workspace --tests
-"""
-
-[tasks."build-release-image"]
-description = "Build the release image with buildx"
-sources = [
-  "docker/build/release.Dockerfile",
-  "docker/build/release-entrypoint.sh",
-  "crates/Cargo.toml",
-  "crates/Cargo.lock",
-  "crates/**/Cargo.toml",
-  "crates/**/src/**/*.rs",
-]
-run = "bash mise-tasks/build-release-image"
-
-[tasks."test-binary"]
-description = "Run direct binary integration tests"
-depends = ["compile-test-binaries"]
-run = "bash mise-tasks/e2e-binary"
-
-[tasks."test-unhappy"]
-description = "Run targeted unhappy path regressions"
-depends = ["compile-test-binaries"]
-run = "bash mise-tasks/p0-unhappy-tests"
-
-[tasks."test-modules-unit"]
-description = "Run all cdylib module and FFI boundary unit tests"
-depends = ["compile-test-binaries"]
-run = """
-cargo nextest run --manifest-path crates/Cargo.toml --profile ci \
-    -E 'package(ksbh-modules-abi) | package(ksbh-modules-sdk) | package(http_to_https) | package(oidc) | package(proof-of-work) | package(rate-limit) | package(robots-txt)'
-"""
-
-[tasks."test-modules-e2e"]
-description = "Run module-specific integration/e2e tests"
-depends = ["build-rust", "compile-test-binaries"]
-run = "bash mise-tasks/e2e-modules"
-
-[tasks."test-miri"]
-description = "Run Miri UB/leak detection on FFI boundary crates"
-run = "bash mise-tasks/test-miri"
-
-[tasks."dynamic-modules-smoke"]
-description = "Run FFI dynamic module smoke tests"
-depends = ["compile-test-binaries"]
-run = "bash mise-tasks/dynamic-modules-smoke"
-
-[tasks."test-k8s"]
-description = "Run Kind and browser-backed Kubernetes e2e coverage"
-depends = ["compile-test-binaries"]
-run = "bash mise-tasks/e2e"
-
-[tasks."build-css"]
-description = "Build shared UI CSS and docs CSS"
-sources = [
-  "docs/deno.json",
-  "docs/scripts/build-css.ts",
-  "docs/css/base.css",
-  "docs/package.json",
-  "crates/ksbh-ui/static/css/shared.css",
-]
-outputs = ["docs/static/css/style.css", "crates/ksbh-ui/static/css/style.css"]
-run = "bash mise-tasks/build-css"
-
-[tasks."build-docs-site"]
-description = "Build the static docs site"
-depends = ["build-css"]
-sources = [
-  "docs/.config/dodeca.styx",
-  "docs/content/**/*.md",
-  "docs/data/**/*.yaml",
-  "docs/templates/**/*.html",
-  "docs/static/**/*",
-]
-outputs = ["docs/public/**/*"]
-run = "bash mise-tasks/build-docs-site"
-
-[tasks."build-helm-repo"]
-description = "Build the static Helm repository"
-depends = ["build-css"]
-sources = [
-  "charts/ksbh/Chart.yaml",
-  "charts/ksbh/values.yaml",
-  "charts/ksbh/crds/**/*.yaml",
-  "charts/ksbh/templates/**/*.yaml",
-  "charts/ksbh/templates/**/*.tpl",
-  "charts/ksbh/templates/**/*.txt",
-]
-outputs = [
-  "dist/helm-repo/index.yaml",
-  "dist/helm-repo/index.html",
-  "dist/helm-repo/css/style.css",
-]
-run = "bash mise-tasks/build-helm-repo"
-
-[tasks."build-docs-image"]
-description = "Build the docs image"
-depends = ["build-docs-site"]
-run = "bash mise-tasks/build-docs-site-image"
-
-[tasks."build-charts-image"]
-description = "Build the charts image"
-depends = ["build-helm-repo"]
-run = "bash mise-tasks/build-charts-site-image"
-
-[tasks."lint-helm"]
-description = "Lint the Helm chart"
-run = "bash mise-tasks/lint-helm-chart"
-
-[tasks."changelog"]
-description = "Regenerate CHANGELOG.md from git history using git-cliff"
-run = """
-git-cliff --output CHANGELOG.md
-"""
-
-[tasks."package-helm"]
-description = "Package the Helm chart"
-run = "bash mise-tasks/package-helm-chart"
-
-[tasks."bench:install-tools"]
-description = "Install k6 via mise (ksbh-bench is built locally via build-rust)"
-run = "mise install"
-
-[tasks."bench:upstream:build"]
-description = "Build the bench-upstream Docker image"
-run = "docker build -f bench/Dockerfile.upstream -t bench-upstream bench/"
-
-[tasks."bench:ksbh:build"]
-description = "Build the bench-ksbh Docker image (multi-stage: rust built in-container, slim runtime). The bench spawns this image as a docker container, so the result must match the dockerd's architecture — building on the host no longer works for colima/amd64."
-run = "docker build -f bench/Dockerfile.ksbh --build-arg CARGO_FEATURES=alloc-mimalloc -t bench-ksbh:latest ."
-
-[tasks."bench:profile:build"]
-description = "Build the profiling ksbh bench image (jemalloc heap profiling enabled)."
-run = "docker build -f bench/Dockerfile.ksbh --build-arg CARGO_FEATURES=bench-profile -t bench-ksbh-profile:latest ."
-
-[tasks."bench:preflight"]
-description = "Run the ksbh-bench preflight: DOCKER_HOST set, k6 on PATH, bench-ksbh image present"
-run = """
-set -e
-test -n "${DOCKER_HOST:-}" || { echo "DOCKER_HOST not set. Export it (e.g. DOCKER_HOST=unix://$HOME/.colima/default/docker.sock) and retry." >&2; exit 1; }
-docker version --format '{{.Server.Version}}' >/dev/null
-command -v k6 >/dev/null || { echo "k6 not on PATH" >&2; exit 1; }
-docker inspect --type=image bench-ksbh:latest >/dev/null \
-  || { echo "bench-ksbh:latest not found; run mise run bench:ksbh:build" >&2; exit 1; }
-echo "preflight ok"
-"""
-
-[tasks."bench:run"]
-description = "Run a single scenario in ksbh-only mode (default)"
-usage = 'arg "<scenario>" help="Scenario ID" arg "[mode]" help="ksbh-only | ksbh-vs-nginx (default: ksbh-only)"'
-run = "bash mise-tasks/bench-run"
-
-[tasks."bench:run-scenario"]
-description = "Run a single scenario in ksbh-vs-nginx mode (default)"
-usage = 'arg "<scenario>" help="Scenario ID" arg "[mode]" help="ksbh-only | ksbh-vs-nginx | ksbh-profile (default: ksbh-vs-nginx)"'
-run = "bash mise-tasks/bench-run-scenario"
-
-[tasks."bench:profile:run"]
-description = "Run one scenario against the profiling ksbh image and save a heap profile artifact next to the result JSON."
-usage = 'arg "<scenario>" help="Scenario ID"'
-run = "bash mise-tasks/bench-run-profile"
-
-[tasks."bench:profile:aggregate"]
-description = "Aggregate bench/profile/results/*.json into bench/profile/report/bench.md + bench/profile/report/bench.html"
-run = """
-mkdir -p bench/profile/report
-cargo run --manifest-path crates/Cargo.toml -p ksbh-bench --bin ksbh-bench -- \
-  aggregate --in bench/profile/results --out bench/profile/report
-cargo run --manifest-path crates/Cargo.toml -p ksbh-bench --bin ksbh-bench -- \
-  aggregate --in bench/profile/results --out bench/profile/report/bench.html
-"""
-
-[tasks."bench:profile:all"]
-description = "Build the profile image, run a focused memory profile batch, and aggregate its report."
-run = """
-mise run bench:profile:build
-mkdir -p bench/profile/results
-cargo run --manifest-path crates/Cargo.toml -p ksbh-bench --bin ksbh-bench -- \
-  run-all \
-  --mode ksbh-profile \
-  --out bench/profile/results \
-  --scenarios speed_small_c1,speed_small_c100,post_upload_1m_c20
-mise run bench:profile:aggregate
-"""
-
-[tasks."bench:run-all"]
-description = "Run the 5 speed scenarios with shared services (Rust-driven lifecycle)"
-run = "bash mise-tasks/bench-run-all"
-
-[tasks."bench:aggregate"]
-description = "Aggregate bench/results/*.json → bench/report/bench.md + bench/report/bench.html"
-run = "bash mise-tasks/bench-aggregate"
-
-[tasks."bench:compare"]
-description = "Diff two bench runs: mise run bench:compare <old_sha> <new_sha>"
-usage = 'arg "<old>" help="Old SHA" arg "<new>" help="New SHA"'
-run = "bash mise-tasks/bench-compare"
-
-[tasks."bench:trend"]
-description = "Generate docs/static/bench/index.html from bench/history/"
-run = "bash mise-tasks/bench-trend"
-
-[tasks."bench:history:prune"]
-description = "Delete old bench/history/<sha>.json snapshots and matching -micro.json files, keeping the newest N stitched runs (default: 30)"
-usage = 'arg "[keep]" help="How many stitched history snapshots to keep (default: 30)"'
-run = "bash mise-tasks/bench-history-prune"
-
-[tasks."bench:gate"]
-description = "Regression check vs parent commit (prints verdicts, exits 1 on REGRESSION)"
-run = "bash mise-tasks/bench-gate"
-
-[tasks."bench:commit"]
-description = "Stage bench history + trend page for the current commit"
-run = "bash mise-tasks/bench-commit"
-
-[tasks."bench:all"]
-description = "Full local bench: install k6, build the release bench images, optionally build the profile image, then delegate run/report/history/trend to `ksbh-bench full`"
-run = """
-mise run bench:install-tools
-mise run bench:upstream:build
-mise run bench:ksbh:build
-if [ "${KSBH_BENCH_BUILD_PROFILE:-0}" = "1" ]; then
-  mise run bench:profile:build
-fi
-mise run bench:micro
-cargo run --manifest-path crates/Cargo.toml -p ksbh-bench --bin ksbh-bench -- full
-mise run bench:micro:history
-"""
-
-[tasks."bench:lint"]
-description = "Build + clippy on ksbh-bench"
-run = "bash mise-tasks/bench-lint"
-
-[tasks."bench:micro"]
-description = "Run every criterion microbenchmark in the workspace, saving each result as the `current` baseline so subsequent runs have a comparison point. Add new benches to the explicit list below as they're authored."
-run = """
-cargo bench --manifest-path crates/Cargo.toml -p ksbh-core --bench hot_path -- --save-baseline current
-cargo bench --manifest-path crates/Cargo.toml -p ksbh-modules-sdk --bench ffi_boundary -- --save-baseline current
-cargo bench --manifest-path crates/Cargo.toml -p oidc --bench oidc -- --save-baseline current
-cargo bench --manifest-path crates/Cargo.toml -p rate-limit --bench rate_limit -- --save-baseline current
-cargo bench --manifest-path crates/Cargo.toml -p proof-of-work --bench proof_of_work -- --save-baseline current
-cargo bench --manifest-path crates/Cargo.toml -p http_to_https --bench http_to_https -- --save-baseline current
-cargo bench --manifest-path crates/Cargo.toml -p robots-txt --bench robots_txt -- --save-baseline current
-"""
-
-[tasks."bench:micro:history"]
-description = "Aggregate `crates/target/criterion` into bench/history/<sha>-micro.json via the `ksbh-bench micro` subcommand. Run after `bench:micro`."
-run = """
-set -e
-SHA=$(git rev-parse HEAD)
-mkdir -p bench/history
-cargo run --manifest-path crates/Cargo.toml -p ksbh-bench --bin ksbh-bench -- \
-    micro \
-    --bench-dir crates/target/criterion \
-    --out bench/history/${SHA}-micro.json
-"""
-
-[tasks."bench:smoke:upstream"]
-description = "Build the bench-upstream image and exercise its endpoints"
-run = "bash mise-tasks/bench-smoke-upstream"
-
-[tasks."bench:smoke:render"]
-description = "Render a scenario via ksbh-bench and confirm the three outputs exist"
-run = "bash mise-tasks/bench-smoke-render"
-
-[tasks."bench:smoke:synthetic"]
-description = "Test aggregate/compare/trend on synthetic data via ksbh-bench"
-run = "bash mise-tasks/bench-smoke-synthetic"
-
-[tasks."bench:smoke"]
-description = "Full smoke test: lint, upstream, render, synthetic data"
-depends = [
-  "bench:lint",
-  "bench:smoke:upstream",
-  "bench:smoke:render",
-  "bench:smoke:synthetic",
-]
 
 [tasks.clean]
 description = "Cargo clean"
-run = "cargo clean --manifest-path crates/Cargo.toml"
+run = "cargo clean"
+
+[tasks.tests]
+description = "cargo test"
+run = "cargo nextest run --manifest-path Cargo.toml"
+
+[tasks.xtask]
+description = "Cargo xtask"
+dir = "{{config_root}}/crates"
+run = "cargo xtask"
