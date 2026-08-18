@@ -18,3 +18,16 @@ pub const HEADER_X_FORWARDED_HOST: &str = "X-Forwarded-Host";
 pub const HEADER_X_FORWARDED_PORT: &str = "X-Forwarded-Port";
 pub const HEADER_X_REAL_IP: &str = "X-Real-IP";
 pub const HEADER_FORWARDED: &str = "Forwarded";
+
+pub const KSBH_INTERNAL_MODULE_URL: &str = "/__ksbh_modules_internal_url__";
+pub const KSBH_PROXY_HEADER_VALUE: &str = "ksbh";
+
+pub const KSBH_PROXY_HEADER_NAME: &str = "Server";
+
+pub const KSBH_DEFAULT_CONFIG_PATH: &str = "ksbh.yaml";
+
+pub const KSBH_DEFAULT_CONFIG_KEY: &str = "KSBH_CONFIG_FILE";
+
+pub const KSBH_COOKIE_NAME: &str = "ksbh";
+
+pub const KSBH_INGRESS_CLASS: &str = "ksbh";
