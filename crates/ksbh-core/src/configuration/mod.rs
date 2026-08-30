@@ -12,6 +12,7 @@ mod static_files_config;
 mod storage_config;
 mod tls_config;
 mod validation;
+mod wasm_configuration;
 
 pub use session_config::ResolvedCookieConfig as CookieConfig;
 
@@ -55,6 +56,7 @@ pub struct RawConfiguration {
     pub proxy: proxy_config::ProxyConfig,
     pub tls: tls_config::TLSConfig,
     pub observability: observability_config::ObservabilityConfig,
+    pub wasm: wasm_configuration::WasmConfig,
 }
 
 #[derive(Clone)]
@@ -70,6 +72,7 @@ pub struct Configuration {
     pub proxy: proxy_config::ResolvedProxyConfig,
     pub tls: tls_config::ResolvedTLSConfig,
     pub observability: observability_config::ObservabilityConfig,
+    pub wasm: wasm_configuration::ResolvedWasmConfig,
 }
 
 impl ::std::fmt::Debug for ConfigSecretVariable {
@@ -113,6 +116,31 @@ impl TryFrom<RawConfiguration> for Configuration {
         use validation::*;
 
         require_non_empty("sessions.cookie.name", &value.sessions.cookie.name)?;
+
+        let parsed_cookie = cookie::Cookie::parse(format!("{}=value", value.sessions.cookie.name))
+            .map_err(|_| ConfigurationError::InvalidValue {
+                key: "sessions.cookie.name",
+                message: "must be a valid cookie name".to_string(),
+            })?;
+
+        if parsed_cookie.name() != value.sessions.cookie.name {
+            return Err(ConfigurationError::InvalidValue {
+                key: "sessions.cookie.name",
+                message: "must be a valid cookie name".to_string(),
+            });
+        }
+
+        if matches!(
+            value.sessions.cookie.same_site,
+            session_config::SameSiteConfig::None
+        ) && !value.sessions.cookie.secure
+        {
+            return Err(ConfigurationError::InvalidValue {
+                key: "sessions.cookie.same_site",
+                message: "SameSite=None requires sessions.cookie.secure=true".to_string(),
+            });
+        }
+
         require_non_empty("modules.internal_url", &value.modules.internal_url)?;
         value
             .modules
@@ -149,6 +177,16 @@ impl TryFrom<RawConfiguration> for Configuration {
                     require_non_empty("provider.watch_namespace", namespace)?;
                 }
             }
+        };
+
+        if let Some(duration) = &value.sessions.cookie.expiration {
+            require_duration_non_zero("sessions.cookie.expiration", duration)?;
+        }
+        require_duration_non_zero("storage.hot_ttl", &value.storage.hot_ttl)?;
+        require_duration_non_zero("storage.redis_ttl", &value.storage.redis_ttl)?;
+        require_duration_non_zero("storage.expiry_interval", &value.storage.expiry_interval)?;
+        if let Some(duration) = &value.storage.max_ttl {
+            require_duration_non_zero("storage.max_ttl", duration)?
         };
 
         let mut listeners: Vec<(&str, &::std::net::SocketAddr)> = vec![
@@ -188,6 +226,11 @@ impl TryFrom<RawConfiguration> for Configuration {
                 secure: value.sessions.cookie.secure,
                 same_site: value.sessions.cookie.same_site,
                 key: cookie_key,
+                expiration: value
+                    .sessions
+                    .cookie
+                    .expiration
+                    .unwrap_or(tokio::time::Duration::from_hours(4)),
             },
         };
 
@@ -298,6 +341,12 @@ impl TryFrom<RawConfiguration> for Configuration {
                 }
                 None => None,
             },
+            hot_ttl: value.storage.hot_ttl,
+            redis_ttl: value.storage.redis_ttl,
+            expiry_interval: value.storage.expiry_interval,
+            max_ttl: value.storage.max_ttl.unwrap_or(value.storage.redis_ttl),
+            max_key_size: value.storage.max_key_size.into(),
+            max_value_size: value.storage.max_value_size.into(),
         };
 
         Ok(Configuration {
@@ -312,6 +361,10 @@ impl TryFrom<RawConfiguration> for Configuration {
             proxy: resolved_proxy_config,
             tls,
             observability: value.observability,
+            wasm: wasm_configuration::ResolvedWasmConfig {
+                memory_size: value.wasm.memory_size.into(),
+                table_size: value.wasm.table_size.into(),
+            },
         })
     }
 }

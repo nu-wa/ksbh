@@ -136,3 +136,17 @@ pub fn require_distinct_listeners(
 
     Ok(())
 }
+
+pub fn require_duration_non_zero(
+    key: &'static str,
+    duration: &tokio::time::Duration,
+) -> Result<(), ConfigurationError> {
+    if duration.is_zero() {
+        return Err(ConfigurationError::InvalidValue {
+            key,
+            message: "duration cannot be zero".to_string(),
+        });
+    }
+
+    Ok(())
+}

@@ -1,171 +1,166 @@
-#[derive(Debug)]
-pub struct CookieSettings {
-    pub key: cookie::Key,
-    pub name: ::std::string::String,
-    pub secure: bool,
-}
+use cookie::time::{Duration, OffsetDateTime};
 
-impl CookieSettings {
-    pub fn from_config(config: &crate::Config) -> Result<Self, crate::config_error::ConfigError> {
-        let cookie_key = config.cookie_key.as_ref().ok_or_else(|| {
-            crate::config_error::ConfigError::MissingMandatoryValue(
-                "cookie_key must be provided via config or KSBH__COOKIE_KEY".to_string(),
-            )
-        })?;
+use crate::configuration::CookieConfig;
 
-        let key = crate::cookie::Key::try_from(cookie_key.as_bytes()).map_err(|_| {
-            crate::config_error::ConfigError::Validation(
-                "cookie_key must be at least 64 bytes".into(),
-            )
-        })?;
-
-        Ok(Self {
-            key,
-            name: config.constants.cookie_name.clone(),
-            secure: config.constants.cookie_secure,
-        })
-    }
-}
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct ProxyCookie {
     pub session_id: uuid::Uuid,
-    domain: String,
-}
-
-pub fn get_cookie_domain(host: &str) -> String {
-    if let Some(domain) = psl::domain(host.as_bytes()) {
-        let domain_str = ::std::str::from_utf8(domain.as_bytes()).unwrap_or(host);
-        return format!(".{}", domain_str);
-    }
-    format!(".{}", host)
+    expires_at: i64,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProxyCookieError {
     #[error("cookie error: {0}")]
     CookieError(String),
-    #[error("encode error: {0}")]
-    EncodeError(#[from] rmp_serde::encode::Error),
-    #[error("decode error: {0}")]
-    DecodeError(#[from] rmp_serde::decode::Error),
     #[error("no cookie")]
     NoCookie,
+    #[error("cookie is invalid {0}")]
+    InvalidCookie(String),
+    #[error("failed to parse session_id from cookie {0}")]
+    ParseUuidError(#[from] uuid::Error),
+    #[error("failed to parse expiration from cookie {0}")]
+    ParseIntError(#[from] ::std::num::ParseIntError),
+    #[error("expired cookie")]
+    ExpiredCookie,
+    #[error("invalid expiration for cookie")]
+    InvalidExpiration,
+    #[error("duplicate session cookies")]
+    DuplicateCookie,
 }
 
 impl ProxyCookie {
-    pub fn new(domain: &str, session_id: uuid::Uuid) -> Self {
-        Self {
+    pub fn new(
+        session_id: uuid::Uuid,
+        configuration: CookieConfig,
+    ) -> Result<Self, ProxyCookieError> {
+        let now = OffsetDateTime::now_utc();
+        let ttl_seconds = i64::try_from(configuration.expiration.as_secs())
+            .map_err(|_| ProxyCookieError::InvalidExpiration)?;
+
+        let ttl = Duration::seconds(ttl_seconds);
+
+        Ok(Self {
             session_id,
-            domain: domain.to_string(),
-        }
+            expires_at: now
+                .checked_add(ttl)
+                .ok_or(ProxyCookieError::InvalidExpiration)?
+                .unix_timestamp(),
+        })
     }
 
     pub fn from_session(
-        cookie_settings: &CookieSettings,
+        cookie_settings: &CookieConfig,
         session: &pingora_proxy::Session,
     ) -> Result<Self, ProxyCookieError> {
-        let mut jar = cookie::CookieJar::new();
+        let mut matching_cookie = None;
 
         for cookie in session.req_header().headers.get_all(http::header::COOKIE) {
             let cookie_str = std::str::from_utf8(cookie.as_bytes())
                 .map_err(|_| ProxyCookieError::CookieError("Invalid UTF-8".into()))?;
 
             for cookie in cookie::Cookie::split_parse(cookie_str).flatten() {
-                jar.add_original(cookie.into_owned());
+                if cookie.name() != cookie_settings.name {
+                    continue;
+                }
+
+                if matching_cookie.is_some() {
+                    return Err(ProxyCookieError::DuplicateCookie);
+                }
+
+                matching_cookie = Some(cookie.into_owned());
             }
         }
+
+        let mut jar = cookie::CookieJar::new();
+
+        jar.add_original(matching_cookie.ok_or(ProxyCookieError::NoCookie)?);
 
         Self::from_jar(&jar, cookie_settings)
     }
 
     pub fn from_cookie_header(
-        cookie_settings: &CookieSettings,
+        cookie_settings: &CookieConfig,
         cookie_header: &str,
     ) -> Result<Self, ProxyCookieError> {
-        let mut jar = cookie::CookieJar::new();
+        let mut matching_cookie = None;
 
         for cookie in cookie::Cookie::split_parse(cookie_header).flatten() {
-            jar.add_original(cookie.into_owned());
+            if cookie.name() != cookie_settings.name {
+                continue;
+            }
+
+            if matching_cookie.is_some() {
+                return Err(ProxyCookieError::DuplicateCookie);
+            }
+
+            matching_cookie = Some(cookie.into_owned());
         }
+
+        let mut jar = cookie::CookieJar::new();
+
+        jar.add_original(matching_cookie.ok_or(ProxyCookieError::NoCookie)?);
 
         Self::from_jar(&jar, cookie_settings)
     }
 
     fn from_jar(
         jar: &cookie::CookieJar,
-        cookie_settings: &CookieSettings,
+        cookie_settings: &CookieConfig,
     ) -> Result<Self, ProxyCookieError> {
-        use base64::Engine;
-
         let cookie = jar
             .private(&cookie_settings.key)
             .get(&cookie_settings.name)
             .ok_or(ProxyCookieError::NoCookie)?;
+        let (session_id, expires_at) =
+            cookie
+                .value()
+                .split_once(":")
+                .ok_or(ProxyCookieError::InvalidCookie(
+                    "Failed to parse".to_string(),
+                ))?;
 
-        let cookie_bytes = base64::prelude::BASE64_STANDARD_NO_PAD
-            .decode(cookie.value().as_bytes())
-            .map_err(|_| ProxyCookieError::CookieError("Base64 Decode error".into()))?;
+        let expires_at_secs: i64 = expires_at.parse()?;
+        let now = OffsetDateTime::now_utc();
 
-        Ok(rmp_serde::from_slice(&cookie_bytes)?)
+        if expires_at_secs <= now.unix_timestamp() {
+            return Err(ProxyCookieError::ExpiredCookie);
+        }
+
+        Ok(Self {
+            session_id: session_id.parse::<uuid::Uuid>()?,
+            expires_at: expires_at_secs,
+        })
     }
 
     pub fn to_cookie_header(
         &self,
-        cookie_settings: &CookieSettings,
+        cookie_settings: &CookieConfig,
     ) -> Result<String, ProxyCookieError> {
-        use base64::Engine;
+        let ttl_seconds = i64::try_from(cookie_settings.expiration.as_secs())
+            .map_err(|_| ProxyCookieError::InvalidExpiration)?;
 
-        let value_bytes = rmp_serde::to_vec(&self.to_owned())?;
-        let value = base64::prelude::BASE64_STANDARD_NO_PAD.encode(value_bytes);
+        let ttl = Duration::seconds(ttl_seconds);
 
-        let domain = get_cookie_domain(&self.domain);
+        let expiration = OffsetDateTime::from_unix_timestamp(self.expires_at)
+            .map_err(|_| ProxyCookieError::InvalidExpiration)?;
 
         let mut jar = cookie::CookieJar::new();
 
         jar.private_mut(&cookie_settings.key).add(
-            cookie::CookieBuilder::new(cookie_settings.name.clone(), value)
-                .secure(cookie_settings.secure)
-                .max_age(cookie::time::Duration::hours(24))
-                .http_only(true)
-                .same_site(cookie::SameSite::Lax)
-                .path("/")
-                .domain(domain),
+            cookie::CookieBuilder::new(
+                cookie_settings.name.clone(),
+                format!("{}:{}", self.session_id, self.expires_at),
+            )
+            .secure(cookie_settings.secure)
+            .http_only(true)
+            .same_site(cookie_settings.same_site.into())
+            .path("/")
+            .max_age(ttl)
+            .expires(expiration),
         );
 
-        let result = jar
-            .get(&cookie_settings.name)
-            .map(|c| c.to_string())
-            .ok_or(ProxyCookieError::NoCookie)?;
-
-        Ok(result)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn from_jar_round_trips_session_id() {
-        let session_id = uuid::Uuid::new_v4();
-        let domain = "example.test";
-
-        let original = ProxyCookie::new(domain, session_id);
-        let settings = CookieSettings {
-            name: "ksbh".to_string(),
-            key: cookie::Key::from(
-                b"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".as_ref(),
-            ),
-            secure: false,
-        };
-        let header_value = original.to_cookie_header(&settings).expect("encode");
-        let mut jar = cookie::CookieJar::new();
-        for c in cookie::Cookie::split_parse(header_value.as_str()).flatten() {
-            jar.add_original(c.into_owned());
-        }
-
-        let parsed = ProxyCookie::from_jar(&jar, &settings).expect("parse");
-        assert_eq!(parsed.session_id, session_id);
+        jar.get(&cookie_settings.name)
+            .map(ToString::to_string)
+            .ok_or(ProxyCookieError::NoCookie)
     }
 }

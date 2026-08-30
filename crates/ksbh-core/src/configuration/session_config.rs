@@ -1,5 +1,7 @@
 use ::std::num::NonZeroUsize;
 
+use tokio::time::Duration;
+
 use super::ConfigSecretVariable;
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -16,6 +18,8 @@ pub struct CookieConfig {
     pub secure: bool,
     pub same_site: SameSiteConfig,
     pub key: Option<ConfigSecretVariable>,
+    #[serde(with = "humantime_serde::option")]
+    pub expiration: Option<Duration>,
 }
 
 #[derive(Clone)]
@@ -30,6 +34,7 @@ pub struct ResolvedCookieConfig {
     pub secure: bool,
     pub same_site: SameSiteConfig,
     pub key: cookie::Key,
+    pub expiration: Duration,
 }
 
 #[derive(Debug, Clone, Copy, Default, serde::Deserialize)]
@@ -59,6 +64,17 @@ impl Default for CookieConfig {
             secure: true,
             same_site: SameSiteConfig::default(),
             key: None,
+            expiration: None,
+        }
+    }
+}
+
+impl From<SameSiteConfig> for cookie::SameSite {
+    fn from(value: SameSiteConfig) -> Self {
+        match value {
+            SameSiteConfig::Strict => Self::Strict,
+            SameSiteConfig::Lax => Self::Lax,
+            SameSiteConfig::None => Self::None,
         }
     }
 }
