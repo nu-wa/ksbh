@@ -20,15 +20,14 @@ impl pingora::listeners::TlsAccept for DynamicTLS {
         let sni = ssl
             .servername(pingora::tls::ssl::NameType::HOST_NAME)
             .map(|s| s.to_string());
-        let cert: Option<Arc<Certificate>> = match sni.as_ref() {
-            Some(s) => self.snapshot.load_full().certificates.find(s).await,
-            None => None,
-        };
 
-        let cert: &Certificate = match cert {
-            Some(cert) => &cert,
-            None => &self.fallback,
-        };
+        let snapshot = self.snapshot.load_full();
+
+        let cert = sni
+            .as_deref()
+            .and_then(|name| snapshot.certificates.find(name));
+
+        let cert = cert.as_deref().unwrap_or(&self.fallback);
 
         let private_key = cert.private_key.as_ref();
         let cert_chain = cert.certificate_chain.as_ref();
