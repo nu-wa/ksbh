@@ -2,63 +2,79 @@
 header = "# Changelog\n"
 body = """
 {% if version %}\
-    {% if version is matching(pattern="-rc\\.") %}## Pre-release: [{{ version }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+    {% if version is matching("-") %}## Pre-release: [{{ version }}] - {{ timestamp | date(format="%Y-%m-%d") }}
 {% else %}## [{{ version }}] - {{ timestamp | date(format="%Y-%m-%d") }}
 {% endif %}\
 {% else %}\
     ## [unreleased]
 {% endif %}\
+{% if commits | filter(attribute="breaking", value=true) | length > 0 %}
+### Breaking changes
+{% for commit in commits | filter(attribute="breaking", value=true) %}
+- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | upper_first | split(pat="\n") | first | trim_end }} ([{{ commit.id | truncate(length=7, end="") }}](REPO_URL/commit/{{ commit.id }}))
+{%- if commit.breaking_description and commit.breaking_description != commit.message %}
+  {{ commit.breaking_description | split(pat="\n") | first | trim_end }}
+{%- endif %}
+{%- endfor %}
+{% endif %}\
 {% for group, commits in commits | filter(attribute="merge_commit", value=false) | group_by(attribute="group") %}
-### {{ group | upper_first }}
+### {{ group | striptags | trim | upper_first }}
 {% for commit in commits %}
-- {{ commit.message | upper_first | split(pat="\n") | first | trim_end }} ([{{ commit.id | truncate(length=7, end="") }}]({{ commit.id }}))
+- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | upper_first | split(pat="\n") | first | trim_end }} ([{{ commit.id | truncate(length=7, end="") }}](REPO_URL/commit/{{ commit.id }}))
 {%- endfor %}
 {% endfor %}
 """
 trim = true
+postprocessors = [
+    # The web address of the repository, for the commit links.
+    { pattern = "REPO_URL", replace = "https://forge.internal.yannis.codes/smspl/ksbh" },
+]
 
 [git]
-conventional_commits = false
-filter_commits = false
-tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+(-rc\\.[0-9]+)?$"
+# Commits written before the project used Conventional Commits (`update:`, `wip:`, `ci: new update`)
+# are left out instead of landing in a catch-all group.
+conventional_commits = true
+filter_unconventional = true
+filter_commits = true
+require_conventional = false
+protect_breaking_commits = true
+tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?$"
 sort_commits = "oldest"
 
-[[changelog.commit_parsers]]
+# `type(scope)!: summary` or a `BREAKING CHANGE:` footer marks a breaking change. Order matters: the
+# first parser that matches decides, and the groups are sorted by their `<!-- n -->` prefix.
+[[git.commit_parsers]]
+message = "^(wip|ci|chore\\(deps\\)|chore\\(release\\))"
+skip = true
+
+[[git.commit_parsers]]
 message = "^feat"
-group = "Features"
+group = "<!-- 0 -->Features"
 
-[[changelog.commit_parsers]]
+[[git.commit_parsers]]
 message = "^fix"
-group = "Bug Fixes"
+group = "<!-- 1 -->Bug fixes"
 
-[[changelog.commit_parsers]]
-message = "^update"
-group = "Updates"
+[[git.commit_parsers]]
+message = "^perf"
+group = "<!-- 2 -->Performance"
 
-[[changelog.commit_parsers]]
-message = "^add"
-group = "Additions"
+[[git.commit_parsers]]
+message = "^refactor"
+group = "<!-- 3 -->Refactoring"
 
-[[changelog.commit_parsers]]
-message = "^refactor|^rework"
-group = "Refactoring"
+[[git.commit_parsers]]
+message = "^docs"
+group = "<!-- 4 -->Documentation"
 
-[[changelog.commit_parsers]]
-message = "^cleanup"
-group = "Cleanup"
-
-[[changelog.commit_parsers]]
-message = "^chore"
-group = "Miscellaneous"
-
-[[changelog.commit_parsers]]
-message = "^ci"
-group = "CI"
-
-[[changelog.commit_parsers]]
+[[git.commit_parsers]]
 message = "^test"
-group = "Testing"
+group = "<!-- 5 -->Tests"
 
-[[changelog.commit_parsers]]
-message = ".*"
-group = "Other"
+[[git.commit_parsers]]
+message = "^revert"
+group = "<!-- 7 -->Reverts"
+
+[[git.commit_parsers]]
+message = "^(chore|build|style)"
+group = "<!-- 6 -->Miscellaneous"
