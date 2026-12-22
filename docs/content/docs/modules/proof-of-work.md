@@ -1,321 +1,92 @@
----
-title: Proof of Work Module
-description: Learn how to configure the PoW challenge module for bot mitigation
----
++++
+title = "Proof of Work Module"
+weight = 60
+[extra]
+description = "Make browsers do some work before they get through"
++++
 
 # Proof of Work Module
 
-The Proof of Work (PoW) module provides bot mitigation by presenting computational challenges to unknown clients. Clients must solve a cryptographic puzzle before being allowed to access the protected resource.
+Before a client gets through, its browser has to do a small calculation. This makes bulk bot traffic more expensive.
 
-### Challenge Flow
+1. A `GET` without a pass gets a `401` with the challenge page. Other methods and WebSocket upgrades get a `403` and do not reach the backend. CORS preflight requests pass through.
+2. The browser finds a nonce whose SHA-256 hash with the challenge starts with enough zeros and submits it.
+3. KSBH checks the solution, gives the session a pass for up to 24 hours, and redirects to the page that was asked for.
 
-1. Check for stored completion state in the session backend
-2. If the request is a normal GET and the client is not marked complete → return a challenge HTML page
-3. Client solves hash puzzle, POSTs solution to `/{internal_path}/pow`
-4. Valid solution → persist completion state for 24 hours, reduce score, redirect to target
-5. Invalid solution → return 400
-6. Verification challenges themselves expire after a short time window
+The pass lives on the KSBH session, so it ends when the session does: after `sessions.ttl_seconds` (300 by default) without a request, sometimes after half of that. Raise it for passes that should last. The module answers the path `/pow` on every route it runs on, so a backend cannot use it there.
 
-## Configuration Options
+A challenge is valid for 5 minutes, only from the address it was issued to, and can be solved once. A pass stops working if its session is used from more than `max_addresses` addresses.
 
-The PoW module supports the following configuration options:
+## Configuration
 
-| Option | Type | Required | Default | Description |
-|--------|------|----------|---------|-------------|
-| `difficulty` | string | No | `"4"` | Base number of leading zeros required in hash |
-| `secret` | string | No | (built-in) | Server secret for challenge generation |
-| `cookie_domain` | string | No | (request host) | Host/domain used when building the PoW action URL |
-| `requires_body` | bool | Yes for verification | `false` | Must be `true` if the module needs to read the POST body during challenge verification |
+| Key | Default | Meaning |
+|---|---|---|
+| `secret` | required | Signing secret, at least 32 bytes |
+| `difficulty` | `4` | Leading zeros required. Each step is 16 times more work |
+| `max_addresses` | `100` | Revoke a pass once its session has been used from more addresses than this |
+| `browser_checks` | `false` | Refuse solutions from browsers that report being automated. Only stops automation that does not hide |
 
-### difficulty
+The difficulty goes up for clients KSBH has counted trouble for, up to 6. A higher configured `difficulty` applies as configured.
 
-The `difficulty` setting controls how hard the proof-of-work challenge is:
-
-- **Type**: String (parsed as integer)
-- **Default**: `"4"`
-- **Minimum**: 1 (values below 1 are clamped to 1)
-- **Higher values** = more computation required
-
-The difficulty represents the number of leading zeros required in the SHA-256 hash of the solution.
-
-### secret
-
-The `secret` is used to generate unique challenges for each client:
-
-- **Type**: String
-- **Default**: A built-in default (change in production!)
-- **Minimum length**: 32 bytes
-
-The secret is used as a keyed hash (BLAKE3) input to generate challenges, making them unique per deployment.
-
-### cookie_domain
-
-The `cookie_domain` setting controls the host/domain embedded in the challenge action URL:
-
-- **Type**: String
-- **Default**: The request host
-- **Use case**: Pointing the challenge form at a shared host
-
-## Challenge Path
-
-The module exposes an internal endpoint for challenge verification:
-
-```
-{internal_path}/pow
-```
-
-For example, if `internal_path` is `/_ksbh_internal` (the default), the full path is `/_ksbh_internal/pow`.
-
-This path is used internally for POST requests containing the challenge solution. Clients don't directly access this path - it's handled automatically by the module's JavaScript challenge page.
-
-> **Note**: The completion marker is stored in the session backend for 24 hours.
-
-## Request Body Requirement
-
-PoW verification submits a form POST containing:
-
-- `challenge`
-- `nonce`
-
-That means the module must receive the request body on the verification endpoint.
-
-For file-based module definitions, set:
-
-```yaml
-requires_body: true
-```
-
-If `requires_body` is left as `false`, the verification POST can reach the module without the form body being loaded, which causes errors such as `Invalid Form Data`.
-
-## Difficulty Scaling
-
-Difficulty scales with client score: `actual_difficulty = configured_difficulty + (score / 100)`. Clients with higher scores face harder challenges, and the issued effective difficulty is signed into the challenge and enforced during verification.
-
-## Challenge Expiration
-
-Issued challenges are time-bounded during verification. Completion state is then persisted for 24 hours.
-
-## Module Response
-
-### Challenge Page (401)
-
-When presenting a challenge, the module returns:
-
-```http
-HTTP/1.1 401 Unauthorized
-Content-Type: text/html; charset=utf-8
-Content-Length: <html_size>
-```
-
-With an HTML page containing:
-- Challenge string
-- Difficulty level
-- JavaScript to compute the solution
-- Form submission to the challenge endpoint
-
-### Challenge Payload
-
-The challenge payload has three dot-separated parts:
-
-```text
-<issued_at>.<effective_difficulty>.<signature>
-```
-
-The signature is derived from:
-- the client metrics key
-- `issued_at`
-- `effective_difficulty`
-
-This lets verification enforce the exact difficulty that was issued on the challenge page.
-
-### Verification Errors
-
-| Error | Status | Description |
-|-------|--------|-------------|
-| Invalid signature | 400 | Challenge string was tampered with |
-| Invalid difficulty | 400 | Issued challenge difficulty was malformed |
-| Challenge expired | 400 | Challenge is older than 5 minutes |
-| Invalid proof | 400 | Hash doesn't meet difficulty |
-| Invalid method | 400 | Not a POST request |
-
-## Example YAML Configuration
-
-### File-Based Configuration
+## File provider
 
 ```yaml
 modules:
-  - name: pow-protection
-    type: POW
-    weight: 80
-    requires_body: true
-    global: false
+  - name: pow
+    type: proof-of-work
+    weight: 20
+    capabilities: [storage, client, clock, logging]
     config:
-      difficulty: "4"
-      secret: "your-32-byte-secret-key-here!"
-      cookie_domain: ".example.com"
+      secret:
+        file: /run/secrets/ksbh-pow
+      difficulty:
+        literal: "4"
 
 ingresses:
-  - name: protected-site
-    host: www.example.com
-    modules:
-      - pow-protection
+  - name: app
+    host: app.example.com
+    modules: [pow]
     paths:
       - path: /
         type: prefix
-        backend: service
-        service:
-          name: web-backend
-          port: 80
+        target:
+          service:
+            host: 127.0.0.1
+            port: 3000
 ```
 
-### Kubernetes Configuration
+## Kubernetes
 
-First, create a `ModuleConfiguration` resource:
-
-```yaml
-apiVersion: modules.ksbh.rs/v1
-kind: ModuleConfiguration
-metadata:
-  name: pow-protection
-spec:
-  name: pow-protection
-  type: POW
-  weight: 80
-  global: false
-  secretRef:
-    name: pow-secret
-```
-
-Create a secret with the secret value:
+Keep the signing secret in a Secret. Keys of the Secret are merged into the module's configuration.
 
 ```yaml
 apiVersion: v1
 kind: Secret
 metadata:
-  name: pow-secret
-type: Opaque
+  name: ksbh-pow
+  namespace: ksbh
 stringData:
-  secret: "your-32-byte-secret-key-here!"
-```
-
-Then reference it in your ingress:
-
-```yaml
-apiVersion: networking.k8s.io/v1
-kind: Ingress
+  secret: "change-me-to-32-or-more-random-bytes"
+---
+apiVersion: modules.ksbh.rs/v1
+kind: ModuleConfiguration
 metadata:
-  name: protected-site
-  annotations:
-    modules.ksbh.rs/modules: "pow-protection"
+  name: pow
 spec:
-  ingressClassName: ksbh
-  rules:
-    - host: www.example.com
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: web-backend
-                port:
-                  number: 80
+  type: proof-of-work
+  weight: 20
+  capabilities: [storage, client, clock, logging]
+  secretRef:
+    name: ksbh-pow
+    namespace: ksbh
+  config:
+    difficulty: "4"
 ```
 
-## Module Properties
-
-- **Type Code**: `POW` (case-insensitive variants: `pow`, `proofofwork`, `proof-of-work`, `proof of work`)
-- **Weight**: explicit per module instance
-- **Requires Proper Request**: Yes
-- **Requires Body**: Set `requires_body: true` when using this module through file-based configuration so verification POST bodies are available
-
-## Local Demo
-
-Use the repo task to try the module locally:
-
-```bash
-mise run run-pow
-```
-
-That demo:
-
-- serves the challenge on `http://local.pow.test.local:18080/`
-- uses the file provider
-- generates a working PoW config automatically
-- depends on `requires_body: true` for verification POSTs
-
-You can override the default difficulty:
-
-```bash
-KSBH_POW_DIFFICULTY=10 mise run run-pow
-```
-
-
-
-## Common Use Cases
-
-### Protecting Public Endpoints
-
-```yaml
-modules:
-  - name: public-endpoint-pow
-    type: POW
-    weight: 80
-    global: false
-    config:
-      difficulty: "3"
-      secret: "change-this-to-a-secure-32-byte-secret"
-
-ingresses:
-  - name: public-api
-    host: api.example.com
-    modules:
-      - public-endpoint-pow
-    paths:
-      - path: /
-        type: prefix
-        backend: service
-        service:
-          name: public-api
-          port: 8080
-```
-
-### Combined with Rate Limiting
-
-```yaml
-modules:
-  - name: rate-limit
-    type: RateLimit
-    weight: 100
-    global: false
-    config:
-      score_threshold: "150"
-
-  - name: pow-challenge
-    type: POW
-    weight: 80
-    global: false
-    config:
-      difficulty: "4"
-      secret: "your-32-byte-secret-key-here!"
-
-ingresses:
-  - name: protected-app
-    host: app.example.com
-    modules:
-      - rate-limit
-      - pow-challenge
-    paths:
-      - path: /
-        type: prefix
-        backend: service
-        service:
-          name: app-backend
-          port: 80
-```
+Select it on an Ingress with the annotation `ksbh.rs/modules: "pow"`.
 
 ## Notes
 
-- ordering is controlled by explicit `weight`
-- Only challenges GET requests; other methods pass through
-- Default secret is for development only - set your own in production
+- The pass belongs to the KSBH session, so the client needs cookies.
+- Single-use tracking is per KSBH instance.
+- Do not put this in front of APIs or webhooks. Clients that cannot run JavaScript cannot solve it, so their `POST` requests are refused. Give those paths their own Ingress or route without this module.

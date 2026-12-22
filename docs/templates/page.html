@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ page.title }} - ksbh{% endblock title %}
 {% block main_class %}ksbh-main__content{% endblock main_class %}
+{% block crumb %}<span>/</span><span class="ksbh-topbar__current">{{ page.title | lower }}</span>{% endblock crumb %}
 {% block body %}
 {% set current_section_path = page.ancestors | last %}
 {% if current_section_path %}
@@ -17,6 +18,8 @@
 {% set current_page_permalink = page.permalink %}
 {% set docs_sidebar = data.docs_sidebar %}
 <div class="ksbh-doc-layout">
+    <input type="checkbox" id="ksbh-nav-toggle" class="ksbh-nav-toggle" />
+    <label for="ksbh-nav-toggle" class="ksbh-nav-button">All docs</label>
     <aside class="ksbh-rail ksbh-rail--left">
         <div class="ksbh-rail__header">
             <div class="ksbh-eyebrow">Directory</div>

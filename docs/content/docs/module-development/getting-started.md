@@ -1,27 +1,24 @@
 +++
 title = "Getting Started"
-description = "Create your first custom module"
 weight = 10
 path = "/docs/module-development/getting-started/"
+[extra]
+description = "Write your first module"
 +++
 
-# Getting Started with Custom Modules
+# Getting Started
+
+You need Rust with the `wasm32-wasip2` target:
+
+```sh
+rustup target add wasm32-wasip2
+```
 
 ## 1. Create the crate
 
-Create a new module under `crates/ksbh-modules/`:
-
-```bash
-mkdir -p crates/ksbh-modules/my_module/src
-```
-
-Add it to the workspace members in `crates/Cargo.toml` before trying to build it with `cargo -p`.
-
-## 2. Create `Cargo.toml`
-
 ```toml
 [package]
-name = "my_module"
+name = "block-curl"
 version = "0.1.0"
 edition = "2024"
 
@@ -29,67 +26,78 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-bytes = { workspace = true }
-http = { workspace = true }
-ksbh-modules-sdk = { path = "../../ksbh-modules-sdk/" }
+ksbh-modules-sdk = { path = "../ksbh/crates/ksbh-modules-sdk" }
 ```
 
-## 3. Implement the module
+## 2. Write the module
 
 ```rust
-pub fn process(
-    ctx: ksbh_modules_sdk::RequestContext<'_>,
-) -> ::std::result::Result<ksbh_modules_sdk::ModuleResult, ksbh_modules_sdk::ModuleError> {
-    let path = ctx.request.path.as_str();
-    ctx.logger.info(&format!("processing {}", path));
+use ksbh_modules_sdk::{
+    Call, Module, ModuleConfig, ModuleError, ModuleMetadata, Outcome, continue_request, header,
+    module_metadata, request_call, respond,
+};
 
-    if ctx.config.get("block_requests").map(|v| v.as_str()) == Some("true") {
-        let response = http::Response::builder()
-            .status(http::StatusCode::FORBIDDEN)
-            .body(bytes::Bytes::from("requests blocked by module"))?;
-        return Ok(ksbh_modules_sdk::ModuleResult::Stop(response));
+pub struct BlockCurl;
+
+impl Module for BlockCurl {
+    fn metadata() -> ModuleMetadata {
+        module_metadata! {
+            mod_type: "block-curl",
+            events: [BeforeRouting],
+            capabilities: [Logging],
+            reads: [Headers],
+        }
     }
 
-    Ok(ksbh_modules_sdk::ModuleResult::Pass)
+    fn validate_config(_configuration: &[ModuleConfig]) -> Result<(), ModuleError> {
+        Ok(())
+    }
+
+    fn handle(call: Call) -> Result<Outcome, ModuleError> {
+        let request = &request_call(&call).request;
+        let is_curl = header(request, "user-agent").is_some_and(|agent| agent.starts_with(b"curl/"));
+
+        if is_curl {
+            Ok(respond!(403, text: "no curl"))
+        } else {
+            Ok(continue_request())
+        }
+    }
 }
 
-ksbh_modules_sdk::register_module!(
-    process,
-    ksbh_modules_sdk::types::ModuleType::Custom("my_module".into())
-);
+ksbh_modules_sdk::export_module!(BlockCurl);
 ```
 
-## 4. Build it
+## 3. Build it
 
-```bash
-cd crates
-cargo build -p my_module
+```sh
+cargo build --release --target wasm32-wasip2
 ```
 
-## 5. Reference it from config
+Copy `target/wasm32-wasip2/release/block_curl.wasm` into `modules.modules_directory`. KSBH watches the directory and loads it without a restart.
+
+## 4. Configure an instance
 
 ```yaml
 modules:
-  - name: my-module
-    type: my_module
-    global: false
-    config:
-      block_requests: "false"
-
-ingresses:
-  - name: example
-    host: example.com
-    modules:
-      - my-module
-    paths:
-      - path: /
-        type: prefix
-        backend: service
-        service:
-          name: web
-          port: 80
+  - name: no-curl
+    type: block-curl
+    weight: 10
+    global: true
+    capabilities: [logging]
 ```
 
-The module config arrives in `ctx.config` as string key-value pairs.
+`logging` also has to be in `wasm.allowed_capabilities`.
 
-For custom modules, the configured `type` must match the custom module type you register in `register_module!`.
+## Using `std`
+
+A module is an ordinary Rust crate with `std`: `String`, `HashMap`, `format!` and so on work as usual. Two parts of `std` need a capability, in the module's metadata and in its configuration:
+
+- `std::time::SystemTime` needs `clock`
+- cryptographic randomness needs `secure-random`
+
+There is no direct filesystem or network access. A module reaches them only through the `files`, `files-write`, `database`, `database-write` and `outbound-http` capabilities.
+
+Do not set a `#[global_allocator]`. KSBH writes into the module's memory through the default allocator, and a second one will corrupt it.
+
+If you wrote a module against an older SDK with `export_module!(Type, no_std)`, remove `no_std` and the `#![no_std]` attribute, then rebuild it. Modules built that way can corrupt their own memory.

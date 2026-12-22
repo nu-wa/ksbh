@@ -1,44 +1,30 @@
 +++
 title = "Running"
+weight = 40
 +++
 
 # Running KSBH
 
-## Docker
+KSBH reads `ksbh.yaml` from the working directory, or the file named by `KSBH_CONFIG_FILE`. Any key can be overridden with an environment variable: `KSBH__` followed by the path to the key, with `__` between levels.
 
-Create `ksbh.yaml`:
-```yaml
-modules:
-  - name: robots-txt
-    type: robots.txt
-    global: true
-ingresses:
-  - name: test
-    host: localhost
-    paths:
-      - path: /
-        type: prefix
-        backend: static
+```sh
+KSBH_CONFIG_FILE=/etc/ksbh/ksbh.yaml \
+KSBH__STORAGE__POSTGRES_URL=postgres://ksbh:password@127.0.0.1:5432/ksbh \
+ksbh
 ```
 
-Run:
-```bash
-docker run -d -p 8080:8080 -p 8081:8081 -p 8083:8083 -p 8084:8084 \
-  -v $(pwd)/ksbh.yaml:/app/config/config.yaml:ro \
-  -e KSBH__CONFIG_PATHS__CONFIG=/app/config/config.yaml \
-  -e KSBH__REDIS_URL=redis://host.docker.internal:6379 \
-  -e KSBH__COOKIE_KEY=$(openssl rand -base64 64) \
-  ksbh:latest
-```
+## Listeners
 
-## Standalone
-```bash
-cd crates && cargo build -p ksbh --release
-openssl rand -base64 64  # cookie key
-export KSBH__REDIS_URL=redis://127.0.0.1:6379
-export KSBH__CONFIG_PATHS__CONFIG=./ksbh.yaml
-export KSBH__COOKIE_KEY=<key>
-./target/release/ksbh
-```
+| Default | Serves |
+|---|---|
+| `0.0.0.0:8080` | HTTP |
+| `0.0.0.0:8081` | HTTPS |
+| `0.0.0.0:8082` | `/metrics`, `/healthz`, `/readyz` |
 
-**Ports**: 8080 HTTP, 8081 HTTPS, 8082 internal health, 8083 profiling, 8084 metrics
+## Cookie key
+
+Set `sessions.cookie.key`, at least 64 bytes, to keep sessions valid across restarts and shared between instances. Without a key KSBH generates one at startup.
+
+## Logs
+
+`DEBUG_LEVEL` takes a `tracing` filter, for example `DEBUG_LEVEL=info,ksbh_core=debug`. Unset, only errors are logged, so there are no access logs.

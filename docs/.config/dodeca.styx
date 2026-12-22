@@ -1,6 +1,8 @@
-content content
-output public
+@schema {id crate:dodeca-config@1, cli ddc}
 
-syntax_highlight {
-    dark_theme catppuccin-mocha
+source {content content, impls (), skip_domains ()}
+
+site {
+    output public
+    syntax_highlight {light_theme catppuccin-mocha, dark_theme catppuccin-mocha}
 }

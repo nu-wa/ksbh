@@ -1,62 +1,49 @@
 +++
 title = "Documentation"
-description = "Guides and reference material for running, configuring, and extending KSBH"
+[extra]
+description = "How to install, configure and extend KSBH"
 +++
 
 # KSBH Documentation
 
-Use this section as the guided reference for running, configuring, deploying, and extending KSBH.
+How to install, configure and extend KSBH.
 
-## Start Here
+## [Getting Started](/docs/getting-started/)
 
-- [Getting Started](/docs/getting-started/) for installation, quick setup, and first-run guidance
-- [Configuration](/docs/configuration/) for runtime defaults, YAML structure, providers, and environment variables
-- [Modules](/docs/modules/) for request filters, ordering rules, and module-specific behavior
+- [Quick Start](/docs/getting-started/quick-start/): get it running
+- [Installation](/docs/getting-started/installation/): Helm, Docker or from source
+- [Running](/docs/getting-started/running/): config file, ports and logs
 
-## Sections
+## [Configuration](/docs/configuration/)
 
-### [Getting Started](/docs/getting-started/)
+- [Reference](/docs/configuration/reference/): every setting and its default
+- [Environment Variables](/docs/configuration/env-variables/): set settings without a file
+- [YAML Config](/docs/configuration/yaml-config/): a small config to start from
+- [Providers](/docs/configuration/providers/): where routes come from
+- [HTTP to HTTPS](/docs/configuration/https-redirect/): the redirect, on by default
+- [Compression](/docs/configuration/compression/): off by default
 
-Install and run KSBH locally, in containers, or from source.
+## [Modules](/docs/modules/)
 
-- [Quick Start](/docs/getting-started/quick-start/) - fastest path to a running instance
-- [Installation](/docs/getting-started/installation/) - build from source or use containers
-- [Running](/docs/getting-started/running/) - runtime commands and invocation examples
+- [Module Configuration](/docs/modules/configuration/): how to turn modules on and in what order
+- [Scanner](/docs/modules/scanner/): blocks clients that look for missing pages
+- [IP Filter](/docs/modules/ip-filter/): allow and deny lists of addresses
+- [Ban List](/docs/modules/ban-list/): bans clients that request a trap path
+- [Rate Limit](/docs/modules/rate-limit/): limits how many requests a client can send
+- [Proof of Work](/docs/modules/proof-of-work/): makes browsers do some work first
+- [OIDC](/docs/modules/oidc/): requires sign-in
+- [Robots.txt](/docs/modules/robots-txt/): serves a `robots.txt`
 
-### [Configuration](/docs/configuration/)
+## [Deployment](/docs/deployment/)
 
-Provider selection, YAML structure, runtime defaults, and environment variables.
+- [Docker](/docs/deployment/docker/)
+- [Kubernetes](/docs/deployment/kubernetes/): the Helm chart
+- [CRDs](/docs/deployment/crds/): the `ModuleConfiguration` resource
+- [Production](/docs/deployment/production/): read this before real use
 
-- [Reference](/docs/configuration/reference/) - complete runtime configuration reference
-- [Environment Variables](/docs/configuration/env-variables/) - process-level settings and defaults
-- [YAML Config](/docs/configuration/yaml-config/) - file-provider structure and examples
-- [Providers](/docs/configuration/providers/) - file vs Kubernetes provider behavior
+## [Module Development](/docs/module-development/)
 
-### [Modules](/docs/modules/)
-
-Built-in request filters, ordering, scope, and attachment rules.
-
-- [Module Configuration](/docs/modules/configuration/) - weights, scopes, exclusions, and attachment
-- [Rate Limit](/docs/modules/rate-limit/) - score-based request throttling
-- [Proof of Work](/docs/modules/proof-of-work/) - computational challenge flow
-- [OIDC](/docs/modules/oidc/) - OpenID Connect authentication
-- [Robots.txt](/docs/modules/robots-txt/) - custom crawler policy responses
-- [HTTP to HTTPS](/docs/modules/http-to-https/) - redirect handling
-
-### [Deployment](/docs/deployment/)
-
-Docker, Kubernetes, CRDs, and production-oriented caveats.
-
-- [Docker](/docs/deployment/docker/) - release image usage and container layout
-- [Kubernetes](/docs/deployment/kubernetes/) - Helm chart deployment modes
-- [CRDs](/docs/deployment/crds/) - `ModuleConfiguration` resources and ingress integration
-- [Production](/docs/deployment/production/) - deployment checklist and operational caveats
-
-### [Module Development](/docs/module-development/)
-
-Build custom FFI modules and understand the SDK surface.
-
-- [Getting Started](/docs/module-development/getting-started/) - create your first module
-- [SDK Reference](/docs/module-development/sdk-reference/) - SDK API and host interaction
-- [Module Result](/docs/module-development/module-result/) - pass/stop/error types
-- [Examples](/docs/module-development/examples/) - reference implementations
+- [Getting Started](/docs/module-development/getting-started/): your first module
+- [SDK Reference](/docs/module-development/sdk-reference/): what a module can call
+- [Module Results](/docs/module-development/module-result/): what a module can answer
+- [Examples](/docs/module-development/examples/): short samples

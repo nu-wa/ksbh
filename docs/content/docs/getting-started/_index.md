@@ -1,32 +1,31 @@
 +++
 title = "Getting Started"
-description = "Install and configure KSBH reverse proxy"
 weight = 10
+[extra]
+description = "Install and run KSBH"
 +++
 
 # Getting Started
 
-Get KSBH installed and running in your environment.
-
 ## Prerequisites
 
-- **Redis**: Optional. Some features use it for session storage and scoring.
+- **Postgres**: Optional. It keeps sessions and module storage across restarts and replicas, and the `database` capability needs it.
 - **Rust toolchain with edition 2024 support**: Required if building from source
 - **libssl-dev**, **pkg-config**, **build-essential**, **cmake**: System libraries for building
 
 ## Installation
 
-- [Installation Guide](/docs/getting-started/installation/) - Helm, Docker, or build from source
-- [Quick Start](/docs/getting-started/quick-start/) - Get running in 5 minutes
-- [Running Guide](/docs/getting-started/running/) - Full runtime documentation
+- [Installation](/docs/getting-started/installation/): Helm, Docker or from source
+- [Quick Start](/docs/getting-started/quick-start/): get it running
+- [Running](/docs/getting-started/running/): config file, ports and logs
 
 ## Quick Reference
 
 ### Environment
 
-- `KSBH__COOKIE_KEY`: required when you provide the cookie key through the environment
-- `KSBH__CONFIG_PATHS__CONFIG`: only needed when using the file provider
-- `KSBH__REDIS_URL`: optional
+- `KSBH_CONFIG_FILE`: path to the configuration file. Defaults to `ksbh.yaml`
+- `KSBH__SESSIONS__COOKIE__KEY`: the cookie key, when you provide it through the environment
+- `KSBH__STORAGE__POSTGRES_URL`: optional Postgres URL
 
 ### Default Ports
 
@@ -34,6 +33,4 @@ Get KSBH installed and running in your environment.
 |------|---------|
 | `8080` | HTTP |
 | `8081` | HTTPS |
-| `8082` | Internal health |
-| `8083` | Profiling |
-| `8084` | Metrics |
+| `8082` | `/metrics`, `/healthz`, `/readyz` (`8084` with the Helm chart) |

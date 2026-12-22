@@ -5,39 +5,71 @@ weight = 10
 
 # Quick Start
 
-Get KSBH running in 5 minutes.
+Run KSBH in front of something listening on port 3000.
 
-## 1. Start Redis (Optional)
+## 1. Build
 
-```bash
-redis-server --daemonize yes
+```sh
+git clone https://github.com/nu-wa/ksbh.git
+cd ksbh
+cargo build --release -p ksbh
+rustup target add wasm32-wasip2
+cargo build --release --target wasm32-wasip2 -p robots-txt
+mkdir -p modules static
+cp target/wasm32-wasip2/release/robots_txt.wasm modules/
 ```
 
-## 2. Build
+## 2. Configure
 
-```bash
-cd crates && cargo build -p ksbh --release
+`ksbh.yaml`, the settings:
+
+```yaml
+provider:
+  type: file
+  path: provider.yaml
+modules:
+  modules_directory: modules
+wasm:
+  allowed_capabilities: [logging]
+proxy:
+  https_redirect: off   # this guide uses plain HTTP, and KSBH redirects it to HTTPS by default
 ```
 
-## 3. Generate Cookie Key
+`provider.yaml`, the routes and modules. KSBH reloads it when it changes:
 
-```bash
-openssl rand -base64 64
+```yaml
+modules:
+  - name: robots
+    type: robots-dot-txt
+    weight: 1
+    global: true
+    capabilities: [logging]
+    config:
+      content:
+        literal: "User-agent: *\nDisallow: /\n"
+
+ingresses:
+  - name: app
+    host: localhost
+    paths:
+      - path: /
+        type: prefix
+        target:
+          service:
+            host: 127.0.0.1
+            port: 3000
 ```
 
-## 4. Run
+## 3. Run
 
-```bash
-export KSBH__REDIS_URL=redis://127.0.0.1:6379
-export KSBH__COOKIE_KEY='<paste key from step 3>'
+```sh
 ./target/release/ksbh
 ```
 
-Access: `http://localhost:8080` (HTTP), `http://localhost:8084/metrics` (metrics)
+## 4. Try it
 
-## 5. Verify
-
-```bash
-curl -I http://localhost:8080
-curl http://localhost:8084/metrics
+```sh
+curl http://localhost:8080/             # your app
+curl http://localhost:8080/robots.txt   # the module
+curl http://localhost:8082/metrics      # Prometheus metrics
 ```
