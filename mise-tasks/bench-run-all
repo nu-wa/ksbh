@@ -1,7 +1,0 @@
-#!/usr/bin/env bash
-# Run all 9 bench scenarios with shared services.
-# The lifecycle (allocate upstream+ksbh+nginx once, loop scenarios,
-# tear down) lives entirely in the ksbh-bench binary.
-set -euo pipefail
-source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
-exec "$(resolve_bench_bin)" run-all "$@"

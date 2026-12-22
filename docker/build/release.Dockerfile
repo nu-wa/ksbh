@@ -1,21 +1,20 @@
-#
 # syntax=docker/dockerfile:1.7
 #
-ARG RELEASE_BUILDER_IMAGE=rust:1.92.0-slim-bookworm
-ARG CARGO_CHEF_VERSION=0.1.77
+# Build context is the repository root. The workspace manifest and lock file live there.
+# Stages: chef (toolchain + cargo-chef), planner (recipe), builder (cook deps, then build),
+# runtime (non-root ksbh on debian).
+ARG RELEASE_BUILDER_IMAGE=rust:1.100.1-slim-trixie
+ARG CARGO_CHEF_VERSION=0.1.78
 FROM ${RELEASE_BUILDER_IMAGE} AS chef
 WORKDIR /build
-ARG CARGO_CHEF_VERSION=0.1.77
+ARG CARGO_CHEF_VERSION=0.1.78
 RUN cargo install cargo-chef --version ${CARGO_CHEF_VERSION} --locked
 
 FROM chef AS planner
-WORKDIR /build/crates
-COPY ./crates /build/crates
-RUN cargo chef prepare --recipe-path /build/crates/recipe.json
+COPY . .
+RUN cargo chef prepare --recipe-path recipe.json
 
 FROM chef AS builder
-
-WORKDIR /build
 
 RUN apt-get update -y && apt-get install -y --no-install-recommends \
     pkg-config \
@@ -25,14 +24,12 @@ RUN apt-get update -y && apt-get install -y --no-install-recommends \
     curl \
   && rm -rf /var/lib/apt/lists/*
 
-# Install sccache from prebuilt GitHub release so the buildx cache mount
-# at /root/.cache/sccache (id=ksbh-sccache) can be used by the elif branch
-# below. Version pinned to match the local-dev setup; bump both together.
-# Per-arch SHA256s from https://github.com/mozilla/sccache/releases/tag/v0.15.0
+# Install sccache from prebuilt GitHub release. It wraps every rustc call. Version pinned; bump together with the SHA256s.
+# Per-arch SHA256s from https://github.com/mozilla/sccache/releases/tag/v0.21.0
 # (the .sha256 asset shipped alongside each tarball).
-ARG SCCACHE_VERSION=0.15.0
-ARG SCCACHE_SHA256_X86_64=782d2b5dd7ae0a55ebe368ab258114d0928d019ac2d949ab85d5d02f3926709e
-ARG SCCACHE_SHA256_AARCH64=3a6a3712b49da3d263bf2d30d702de4302793016019e800bfb81c0c69401d8f8
+ARG SCCACHE_VERSION=0.21.0
+ARG SCCACHE_SHA256_X86_64=178e37c0b0d48f8f95f72b6ea9e1f2c1327be93822dc98de36d25c851dc65c80
+ARG SCCACHE_SHA256_AARCH64=3665b29aa28a6bf40eb13cbc559a0597822d3cf6c868015de1dacd8372266918
 RUN set -eux; \
     case "$(dpkg --print-architecture)" in \
       amd64) SCCACHE_ARCH=x86_64-unknown-linux-musl; SCCACHE_SHA256="${SCCACHE_SHA256_X86_64}" ;; \
@@ -47,69 +44,81 @@ RUN set -eux; \
     rm -rf /tmp/sccache.tar.gz "/tmp/sccache-v${SCCACHE_VERSION}-${SCCACHE_ARCH}"; \
     sccache --version
 
-# Pin the rustup default toolchain to the container's actual arch.
-# The base image's rustup default may be misconfigured (e.g. inherited
-# from a previous build environment on a different arch), which would
-# cause cargo to cross-compile via the wrong rustc. Forcing the default
-# to the host arch makes cargo build natively with no --target needed.
-# This must run AFTER the sccache install (which uses rustc) and BEFORE
-# the cook step (which also uses rustc).
+# Pin the rustup default toolchain to the container's actual arch, so cargo never
+# cross-compiles through a misconfigured default.
 RUN set -eux; \
     case "$(dpkg --print-architecture)" in \
-      amd64) rustup default 1.92.0-x86_64-unknown-linux-gnu ;; \
-      arm64) rustup default 1.92.0-aarch64-unknown-linux-gnu ;; \
+      amd64) rustup default 1.100.1-x86_64-unknown-linux-gnu ;; \
+      arm64) rustup default 1.100.1-aarch64-unknown-linux-gnu ;; \
       *) echo "unsupported arch: $(dpkg --print-architecture)" >&2; exit 1 ;; \
     esac; \
     rustc --version
 
-COPY --from=planner /build/crates/recipe.json /build/crates/recipe.json
-COPY ./crates /build/crates
-ARG CARGO_CHEF_VERSION=0.1.77
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,target=/build/target,id=ksbh-target,sharing=locked \
-    --mount=type=cache,target=/root/.cache/sccache,id=ksbh-sccache,sharing=locked \
-    --mount=type=secret,id=sccache_env,required=false \
-    bash -c 'set -eu; \
-      export CARGO_TARGET_DIR=/build/target; \
-      if [ -f /run/secrets/sccache_env ]; then set -a; . /run/secrets/sccache_env; set +a; \
-        export RUSTC_WRAPPER="$(command -v sccache)"; \
-      elif [ -d /root/.cache/sccache ] && command -v sccache >/dev/null 2>&1; then \
-        export RUSTC_WRAPPER="$(command -v sccache)"; export SCCACHE_DIR=/root/.cache/sccache; \
-      fi; \
-      cargo chef cook --release --manifest-path /build/crates/Cargo.toml \
-      --recipe-path /build/crates/recipe.json \
-      -p ksbh -p http_to_https -p proof-of-work -p rate-limit -p robots-txt -p oidc'
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,target=/build/target,id=ksbh-target,sharing=locked \
-    --mount=type=cache,target=/root/.cache/sccache,id=ksbh-sccache,sharing=locked \
-    --mount=type=secret,id=sccache_env,required=false \
-      bash -c 'set -eu; \
-        export CARGO_TARGET_DIR=/build/target; \
-        if [ -f /run/secrets/sccache_env ]; then set -a; . /run/secrets/sccache_env; set +a; \
-          export RUSTC_WRAPPER="$(command -v sccache)"; \
-        elif [ -d /root/.cache/sccache ] && command -v sccache >/dev/null 2>&1; then \
-          export RUSTC_WRAPPER="$(command -v sccache)"; export SCCACHE_DIR=/root/.cache/sccache; \
-        fi; \
-        cargo build --release --manifest-path /build/crates/Cargo.toml -p ksbh -p http_to_https -p proof-of-work -p rate-limit -p robots-txt -p oidc; \
-        mkdir -p /build/artifacts/modules; \
-        cp /build/target/release/ksbh /build/artifacts/ksbh; \
-        cp /build/target/release/*.so /build/artifacts/modules/'
+# Module components are wasm32-wasip2 components, loaded by ksbh from /app/modules.
+RUN rustup target add wasm32-wasip2
 
-FROM ubuntu:24.04
+COPY --from=planner /build/recipe.json /build/recipe.json
+# The patched Pingora crates named in `[patch.crates-io]` must exist for cook.
+COPY ./vendor /build/vendor
+
+# Every rustc call goes through sccache; its cache lives in a BuildKit cache mount, so it
+# survives rebuilds on the same builder. Cargo's target dir is cached the same way.
+ENV RUSTC_WRAPPER=sccache \
+    SCCACHE_DIR=/root/.cache/sccache \
+    CARGO_TARGET_DIR=/build/target
+
+# Cook the dependency graph first. This layer is reused until the recipe changes.
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/build/target,id=ksbh-target,sharing=locked \
+    --mount=type=cache,target=/root/.cache/sccache,id=ksbh-sccache,sharing=locked \
+    cargo chef cook --release --recipe-path /build/recipe.json -p ksbh
+
+# The real sources come after cook: cook writes placeholder sources for the workspace members.
+COPY ./Cargo.toml ./Cargo.lock /build/
+COPY ./.cargo /build/.cargo
+COPY ./crates /build/crates
+
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/usr/local/cargo/git \
+    --mount=type=cache,target=/build/target,id=ksbh-target,sharing=locked \
+    --mount=type=cache,target=/root/.cache/sccache,id=ksbh-sccache,sharing=locked \
+    set -eux; \
+    cargo build --release -p ksbh; \
+    cargo build --release --target wasm32-wasip2 -p ban-list -p ip-filter -p oidc -p proof-of-work -p rate-limit -p robots-txt -p scanner; \
+    mkdir -p /build/artifacts/modules; \
+    cp /build/target/release/ksbh /build/artifacts/ksbh; \
+    cp /build/target/wasm32-wasip2/release/ban_list.wasm \
+       /build/target/wasm32-wasip2/release/ip_filter.wasm \
+       /build/target/wasm32-wasip2/release/rate_limit.wasm \
+       /build/target/wasm32-wasip2/release/robots_txt.wasm \
+       /build/target/wasm32-wasip2/release/scanner.wasm \
+       /build/target/wasm32-wasip2/release/oidc.wasm \
+       /build/target/wasm32-wasip2/release/proof_of_work.wasm \
+       /build/artifacts/modules/ && \
+    sccache --show-stats
+
+# The same Debian release as the builder, so the binary meets the libraries it was linked with.
+FROM debian:trixie-slim
+
+RUN apt-get update -y && apt-get install -y --no-install-recommends ca-certificates libssl3t64 && rm -rf /var/lib/apt/lists/*
+
+# Unprivileged runtime user. ksbh needs no root: it listens on ports above 1024.
+RUN groupadd --system --gid 10001 ksbh \
+ && useradd --system --uid 10001 --gid ksbh --create-home --shell /usr/sbin/nologin ksbh
 
 WORKDIR /app
 
-RUN apt-get update -y && apt-get install -y --no-install-recommends ca-certificates libssl3t64 openssl && rm -rf /var/lib/apt/lists/*
-
-RUN mkdir -p /app/modules /usr/lib/ksbh/modules /app/config
+# ksbh validates these paths at startup and refuses to start when they are missing.
+RUN mkdir -p /app/modules /app/config /app/data/static \
+ && chown -R ksbh:ksbh /app/config /app/data
 
 COPY --from=builder /build/artifacts/ksbh /app/ksbh
-COPY --from=builder /build/artifacts/modules/*.so /usr/lib/ksbh/modules/
-RUN echo "ksbh release image: /usr/lib/ksbh/modules/ contents:" && ls -la /usr/lib/ksbh/modules/ || (echo "ksbh release image: ERROR: /usr/lib/ksbh/modules/ is empty or missing" && exit 1)
-COPY ./docker/build/release-entrypoint.sh /app/release-entrypoint.sh
+COPY --from=builder /build/artifacts/modules/*.wasm /app/modules/
 
-RUN chmod +x /app/ksbh /app/release-entrypoint.sh
+RUN chmod 0755 /app/ksbh && chmod 0644 /app/modules/*.wasm
 
-ENTRYPOINT ["/app/release-entrypoint.sh"]
+USER 10001:10001
+
+# The chart mounts ksbh.yaml and sets KSBH_CONFIG_FILE; no entrypoint script is needed.
+ENTRYPOINT ["/app/ksbh"]

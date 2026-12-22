@@ -1,9 +1,0 @@
-#!/usr/bin/env bash
-# Aggregate bench/results/*.json into a Markdown report (and stitched JSON
-# for history). Writes to bench/report/bench.md.
-set -euo pipefail
-
-# shellcheck source=lib.sh
-source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
-BENCH_BIN="$(resolve_bench_bin)"
-exec "${BENCH_BIN}" aggregate --in bench/results --out bench/report

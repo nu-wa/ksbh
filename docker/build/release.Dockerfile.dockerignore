@@ -1,8 +1,11 @@
 **
+!Cargo.toml
+!Cargo.lock
+!.cargo/
+!.cargo/**
 !crates/
 !crates/**
+!vendor/
+!vendor/**
 crates/target/
 crates/target/**
-!docker/
-!docker/build/
-!docker/build/release-entrypoint.sh

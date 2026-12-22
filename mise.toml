@@ -1,42 +1,151 @@
 min_version = "2026.6.10"
 
 [tools]
-rust = "1.97.0"
+rust = { version = "1.100.1", targets = "wasm32-wasip2" }
 "github:orhun/git-cliff" = "2.13.1"
-"github:endevco/aube" = "1.17.1"
-"github:jdx/hk" = "1.46.0"
 "aqua:grafana/k6" = "1.8.0"
-python = "3.12.7"
+cargo-audit = "0.23.0"
+grpcurl = "1.9.3"
+helm = "4.3.3"
+kind = "0.33.0"
+kubectl = "1.38.0"
 "cargo:cargo-nextest" = "0.9.137"
-"cargo:cargo-chef" = "0.1.77"
 
-[settings]
-python.github_attestations = false
-
-[tasks."build-rust"]
-description = "Build Rust binaries and support libraries used by CI"
-sources = [
-  "Cargo.toml",
-  "Cargo.lock",
-  "crates/**/Cargo.toml",
-  "crates/**/src/**/*.rs",
-  "crates/ksbh-ui/static/css/**/*.css",
-]
-outputs = ["crates/target/debug/ksbh"]
-run = """
-cargo build
-"""
-
-
-[tasks.clean]
-description = "Cargo clean"
-run = "cargo clean"
-
-[tasks.tests]
-description = "cargo test"
-run = "cargo nextest run --manifest-path Cargo.toml"
+# Every task below is a thin wrapper around `cargo xtask`, which owns the logic.
+# The alias `xtask` is defined in .cargo/config.toml.
 
 [tasks.xtask]
-description = "Cargo xtask"
-dir = "{{config_root}}/crates"
+description = "Run any cargo xtask command; pass arguments after `--`"
 run = "cargo xtask"
+
+[tasks.build]
+description = "Build the workspace (debug)"
+run = "cargo xtask build"
+
+[tasks."build:release"]
+description = "Build the workspace with the release profile"
+run = "cargo xtask build --release"
+
+[tasks.check]
+description = "Type-check the whole workspace without building binaries"
+run = "cargo check --manifest-path Cargo.toml --workspace"
+
+[tasks.test]
+description = "Unit tests, binary e2e tests and drills, with fast local builds"
+run = "cargo xtask check"
+
+[tasks."fmt:check"]
+description = "Fail if the code is not formatted"
+run = "cargo fmt --all --check"
+
+[tasks.lint]
+description = "Clippy on the whole workspace, warnings are errors, and vendor/ matches its patches"
+depends = ["pingora"]
+run = "cargo clippy --workspace --all-targets -- -D warnings"
+
+[tasks.pingora]
+description = "Check that vendor/ is Pingora plus the patches in vendor/patches"
+run = "cargo xtask pingora"
+
+[tasks."test:unit"]
+description = "Unit tests only"
+run = "cargo nextest run --workspace"
+
+[tasks.audit]
+description = "Check dependencies against known vulnerabilities; exceptions are in .cargo/audit.toml"
+run = "cargo audit"
+
+[tasks.drill]
+description = "Run the failure drills; optionally only the ones whose name contains this"
+usage = 'arg "[name]" help="Part of a drill name; all when omitted"'
+run = "cargo xtask drill ${usage_name:-}"
+
+[tasks.lab]
+description = "Real applications behind ksbh in a local cluster: up, test or down"
+usage = '''
+arg "<action>" help="up, test or down"
+arg "[filter]" help="Only run checks whose name contains this"
+'''
+run = "cargo xtask lab ${usage_action} ${usage_filter:-}"
+
+[tasks.publish]
+description = "Build and push the release, docs and charts images (used by CI)"
+run = "cargo xtask publish"
+
+[tasks.clean]
+description = "Remove build output"
+run = "cargo clean"
+
+[tasks."e2e:binary"]
+description = "Run the binary e2e lane (memory-only and Postgres storage)"
+run = "cargo xtask e2e binary"
+
+[tasks."e2e:authentik"]
+description = "Run the e2e lane against a real Authentik"
+run = "cargo xtask e2e authentik"
+
+[tasks."e2e:kind"]
+description = "Run the kind e2e lane (memory-only and Postgres storage)"
+run = "cargo xtask e2e kind"
+
+[tasks.bench]
+description = "Run the short load benchmark (about 30 seconds); optionally scenarios by name"
+usage = 'arg "[scenario]" help="Part of a scenario name from crates/xtask/bench/scenarios; the short CI set when omitted"'
+run = "cargo xtask bench ${usage_scenario:-}"
+
+[tasks."bench:full"]
+description = "Run the full load benchmark set, pinned and unpinned, with nginx for reference (about 10 minutes)"
+run = "cargo xtask bench --full"
+
+[tasks.crd]
+description = "Generate the ModuleConfiguration CRD into the Helm chart"
+run = "cargo xtask crd"
+
+[tasks."crd:check"]
+description = "Fail if the committed CRD differs from the generated one"
+run = "cargo xtask crd --check"
+
+[tasks.chart]
+description = "Lint the Helm chart and render it in both provider modes"
+run = "cargo xtask chart"
+
+[tasks.css]
+description = "Regenerate the docs and UI stylesheets from shared.css"
+run = "cargo xtask css"
+
+[tasks.docs]
+description = "Build the docs site into docs/public"
+run = "cargo xtask docs"
+
+[tasks."docs:serve"]
+description = "Serve the docs site with live reload"
+run = "cargo xtask docs --serve"
+
+[tasks.demo]
+description = "Run ksbh locally with the proof-of-work challenge in front of a test page"
+run = "cargo xtask demo"
+
+[tasks.image]
+description = "Build the release Docker image, tagged ksbh:local"
+run = "cargo xtask image"
+
+[tasks."kind:up"]
+description = "Create a kind cluster for manual testing, with its own kubeconfig"
+run = "cargo xtask kind up"
+
+[tasks."kind:down"]
+description = "Delete the manual-testing kind cluster"
+run = "cargo xtask kind down"
+
+[tasks.changelog]
+description = "Print the changelog for everything since the last tag"
+run = "cargo xtask changelog"
+
+[tasks.release]
+description = "Set the ksbh and chart version and regenerate CHANGELOG.md"
+usage = 'arg "<version>" help="New version, e.g. 0.2.0 or 0.2.0-beta.2"'
+run = "cargo xtask release ${usage_version}"
+
+[tasks."helm-repo"]
+description = "Build the static Helm repository into dist/helm-repo"
+run = "cargo xtask helm-repo"
