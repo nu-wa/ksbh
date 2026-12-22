@@ -10,23 +10,10 @@ crate-type = ["cdylib", "rlib"]
 askama = { workspace = true }
 blake3 = { workspace = true }
 hex = { workspace = true }
-serde = { workspace = true }
 sha2 = { workspace = true }
-bytes = { workspace = true }
-http = { workspace = true }
-tracing = { workspace = true }
-urlencoding = { workspace = true }
-thiserror = { workspace = true }
-anyhow = { workspace = true }
 
 # KSBH
 ksbh-modules-sdk = { path = "../../ksbh-modules-sdk/" }
-ksbh-ui = { path = "../../ksbh-ui/" }
 
-[dev-dependencies]
-criterion = { workspace = true }
-
-[[bench]]
-name = "proof_of_work"
-harness = false
-path = "benches/proof_of_work.rs"
+[lints]
+workspace = true

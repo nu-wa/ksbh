@@ -1,0 +1,15 @@
+# Many clients hitting missing pages.
+name: reputation-404-multi
+rate: 2000
+path: /status/404
+expect: [404]
+addresses: true
+provider:
+  certificates: []
+  modules: []
+  ingresses:
+    - name: bench
+      paths:
+        - path: /
+          type: prefix
+          target: {service: {host: 127.0.0.1, port: UPSTREAM}}

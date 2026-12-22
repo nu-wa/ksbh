@@ -45,8 +45,6 @@ pub enum CertificateError {
     FailedToCreateAsn1Time(#[source] ErrorStack),
     #[error("failed to compare openssl time")]
     FailedToCompareAsn1Time(#[source] ErrorStack),
-    #[error("host binding not covered")]
-    HostBindingNotCovered(HostMatch),
     #[error("host binding is invalid")]
     InvalidHostBinding,
 }
@@ -63,7 +61,7 @@ pub enum CertificateMaterial {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct CertificateId {
-    source: SourceId,
+    pub(crate) source: SourceId,
     name: String,
 }
 
@@ -75,7 +73,7 @@ pub struct Certificate {
     wildcard_sans: Arc<[String]>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Certificates {
     exact_dns_names: HashMap<String, Arc<Certificate>>,
     wildcard_dns_names: HashMap<String, Arc<Certificate>>,
@@ -94,8 +92,7 @@ impl Certificate {
         let private_key = PKey::private_key_from_pem(private_pem)
             .map_err(CertificateError::InvalidPrivateKeyPem)?;
         let certificate_chain: Vec<X509> = X509::stack_from_pem(certificate_pem)
-            .map_err(CertificateError::InvalidCertificatePem)?
-            .into();
+            .map_err(CertificateError::InvalidCertificatePem)?;
 
         if certificate_chain.is_empty() {
             return Err(CertificateError::EmptyCertificateChain);
@@ -156,7 +153,7 @@ impl Certificate {
                                 return Err(CertificateError::InvalidWildcard);
                             }
 
-                            Self::validate_dns_name(&stripped_dns_name)?;
+                            Self::validate_dns_name(stripped_dns_name)?;
 
                             wildcard.push(stripped_dns_name.to_owned());
                         } else {
@@ -216,10 +213,9 @@ impl Certificate {
             for (i, b) in label.iter().enumerate() {
                 if (i == 0 || i == label.len() - 1) && !b.is_ascii_alphanumeric() {
                     return Err(CertificateError::InvalidDnsSANLabel);
-                } else {
-                    if !(b.is_ascii_alphanumeric() || *b == b'-') {
-                        return Err(CertificateError::InvalidDnsSANLabel);
-                    }
+                }
+                if !(b.is_ascii_alphanumeric() || *b == b'-') {
+                    return Err(CertificateError::InvalidDnsSANLabel);
                 }
             }
         }
@@ -237,8 +233,10 @@ impl Certificates {
 
         for (cert, hosts) in bindings {
             for host in hosts {
+                // Uncovered hosts are warned about when the certificate is
+                // stored. They are skipped here, not indexed.
                 if !cert.can_serve(&host) {
-                    return Err(CertificateError::HostBindingNotCovered(host));
+                    continue;
                 }
 
                 match host {
@@ -261,7 +259,9 @@ impl Certificates {
         })
     }
 
-    pub fn find(&self, sni: &str) -> Option<Arc<Certificate>> {
+    /// Returns the certificate for an SNI name. A malformed name is an error;
+    /// a well-formed name with no binding is `Ok(None)`.
+    pub fn find(&self, sni: &str) -> Result<Option<Arc<Certificate>>, CertificateError> {
         let sni = sni.to_ascii_lowercase();
 
         let sni = match sni.strip_suffix('.') {
@@ -269,29 +269,20 @@ impl Certificates {
             None => &sni,
         };
 
-        Certificate::validate_dns_name(sni).ok()?;
+        Certificate::validate_dns_name(sni)?;
 
-        match self.exact_dns_names.get(sni) {
+        Ok(match self.exact_dns_names.get(sni) {
             Some(cert) => Some(cert.clone()),
             None => match sni.split_once('.') {
                 Some((_, split_sni)) => self.wildcard_dns_names.get(split_sni).cloned(),
                 None => None,
             },
-        }
+        })
     }
 }
 
 impl CertificateId {
     pub fn new(source: SourceId, name: String) -> Self {
         Self { source, name }
-    }
-}
-
-impl Default for Certificates {
-    fn default() -> Self {
-        Self {
-            exact_dns_names: HashMap::new(),
-            wildcard_dns_names: HashMap::new(),
-        }
     }
 }

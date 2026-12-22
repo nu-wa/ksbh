@@ -1,0 +1,18 @@
+# The lab cluster. KSBH is on 18080/18443, and each app is also published on its own port so a
+# request can be compared with and without KSBH in front.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: ksbh-lab
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.34.0
+    extraPortMappings:
+      - {containerPort: 30080, hostPort: 18080, listenAddress: 127.0.0.1}
+      - {containerPort: 30443, hostPort: 18443, listenAddress: 127.0.0.1}
+      - {containerPort: 31001, hostPort: 31001, listenAddress: 127.0.0.1}
+      - {containerPort: 31002, hostPort: 31002, listenAddress: 127.0.0.1}
+      - {containerPort: 31003, hostPort: 31003, listenAddress: 127.0.0.1}
+      - {containerPort: 31004, hostPort: 31004, listenAddress: 127.0.0.1}
+      - {containerPort: 31005, hostPort: 31005, listenAddress: 127.0.0.1}
+      - {containerPort: 31006, hostPort: 31006, listenAddress: 127.0.0.1}
+      - {containerPort: 31443, hostPort: 31443, listenAddress: 127.0.0.1}

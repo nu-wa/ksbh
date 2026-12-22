@@ -18,13 +18,10 @@ pub struct CookieConfig {
     pub secure: bool,
     pub same_site: SameSiteConfig,
     pub key: Option<ConfigSecretVariable>,
-    #[serde(with = "humantime_serde::option")]
-    pub expiration: Option<Duration>,
 }
 
 #[derive(Clone)]
 pub struct ResolvedSessionConfig {
-    pub ttl_seconds: NonZeroUsize,
     pub cookie: ResolvedCookieConfig,
 }
 
@@ -34,7 +31,9 @@ pub struct ResolvedCookieConfig {
     pub secure: bool,
     pub same_site: SameSiteConfig,
     pub key: cookie::Key,
-    pub expiration: Duration,
+    /// Built from `key` once. Setting up AES costs more than decrypting a cookie with it.
+    pub cipher: aes_gcm::Aes256Gcm,
+    pub ttl: Duration,
 }
 
 #[derive(Debug, Clone, Copy, Default, serde::Deserialize)]
@@ -48,10 +47,19 @@ pub enum SameSiteConfig {
     None,
 }
 
+#[expect(
+    clippy::unreachable,
+    reason = "evaluated at compile time, a zero here fails the build"
+)]
+const DEFAULT_TTL_SECONDS: NonZeroUsize = match NonZeroUsize::new(300) {
+    Some(ttl) => ttl,
+    None => unreachable!(),
+};
+
 impl Default for SessionConfig {
     fn default() -> Self {
         Self {
-            ttl_seconds: NonZeroUsize::new(300).unwrap(),
+            ttl_seconds: DEFAULT_TTL_SECONDS,
             cookie: CookieConfig::default(),
         }
     }
@@ -64,7 +72,6 @@ impl Default for CookieConfig {
             secure: true,
             same_site: SameSiteConfig::default(),
             key: None,
-            expiration: None,
         }
     }
 }

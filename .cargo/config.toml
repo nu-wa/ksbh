@@ -1,0 +1,32 @@
+[alias]
+xtask = "run --package xtask --"
+
+[build]
+target-dir = "target"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+strip = "symbols"
+codegen-units = 1
+panic = "abort"
+
+# For local e2e tests and drills: without LTO a rebuild takes seconds instead of minutes. CI,
+# benchmarks and published images use `release`.
+[profile.fast]
+inherits = "release"
+lto = "off"
+codegen-units = 64
+incremental = true
+
+[profile.profiling]
+inherits = "release"
+opt-level = 3
+debug = 2
+strip = "none"
+lto = "off"
+codegen-units = 1
+incremental = false
+panic = "abort"
+overflow-checks = false
+debug-assertions = true

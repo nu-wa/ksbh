@@ -1,258 +1,200 @@
-use crate::state::OidcFlowState;
+use openidconnect::{
+    AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, Nonce, OAuth2TokenResponse,
+    PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, RefreshToken, Scope,
+    core::{CoreAuthenticationFlow, CoreClient, CoreJsonWebKeySet, CoreProviderMetadata},
+};
 
-pub const DEFAULT_DISCOVERY_TIMEOUT_SECS: u64 = 30;
-pub const CACHE_METADATA_TTL: ::std::time::Duration = ::std::time::Duration::from_hours(24);
-const MAX_DISCOVERY_RETRIES: u32 = 2;
-const DISCOVERY_RETRY_BASE_MS: u64 = 500;
+use ksbh_modules_sdk::{Header, Method, http as wit_http, storage};
 
-static HTTP_CLIENT: ::std::sync::LazyLock<Result<reqwest::blocking::Client, &'static str>> =
-    ::std::sync::LazyLock::new(|| {
-        reqwest::blocking::ClientBuilder::new()
-            .timeout(::std::time::Duration::from_secs(
-                DEFAULT_DISCOVERY_TIMEOUT_SECS,
-            ))
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|_| "Failed to create blocking HTTP client for OIDC")
-    });
+use crate::session::Flow;
 
-type CachedMetadata = (
-    openidconnect::core::CoreProviderMetadata,
-    ::std::time::Instant,
-);
+/// Also how long it takes to notice that the provider rotated its signing keys.
+const METADATA_TTL_MILLIS: u64 = 60 * 60 * 1_000;
 
-static PROVIDER_METADATA_CACHE: ::std::sync::LazyLock<
-    dashmap::DashMap<::std::string::String, CachedMetadata>,
-> = ::std::sync::LazyLock::new(dashmap::DashMap::new);
-
-#[derive(Debug)]
 pub struct OidcConfig<'a> {
     pub issuer_url: &'a str,
     pub client_id: &'a str,
     pub client_secret: &'a str,
 }
 
-pub fn build_base_url(req_info: &ksbh_modules_sdk::RequestInfo) -> String {
-    let scheme = req_info.scheme;
-    let host = req_info.host;
-    let port = req_info.port;
-
-    let is_standard =
-        (scheme == "https" && port == 443) || (scheme == "http" && port == 80) || port == 0;
-
-    if is_standard {
-        format!("{scheme}://{host}")
-    } else {
-        format!("{scheme}://{host}:{port}")
-    }
-}
-
-fn get_http_client() -> Result<&'static reqwest::blocking::Client, &'static str> {
-    (*HTTP_CLIENT).as_ref().map_err(|e| *e)
-}
-
-fn get_or_cache_metadata(
-    issuer_url: &str,
-    http_client: &reqwest::blocking::Client,
-) -> Result<openidconnect::core::CoreProviderMetadata, &'static str> {
-    let now = ::std::time::Instant::now();
-
-    let cache = &*PROVIDER_METADATA_CACHE;
-    if let Some(entry) = cache.get(issuer_url)
-        && entry.1 + CACHE_METADATA_TTL > now
-    {
-        tracing::debug!("OIDC: using cached provider metadata for {}", issuer_url);
-        return Ok(entry.0.clone());
-    }
-
-    let oidc_issuer_url =
-        openidconnect::IssuerUrl::new(issuer_url.to_string()).map_err(|_| "Invalid issuer URL")?;
-
-    let mut last_err = None;
-    for attempt in 0..=MAX_DISCOVERY_RETRIES {
-        if attempt > 0 {
-            let backoff_ms = DISCOVERY_RETRY_BASE_MS * (1 << (attempt - 1));
-            tracing::warn!(
-                "OIDC: discovery retry {} for {} (backoff {}ms)",
-                attempt,
-                issuer_url,
-                backoff_ms
-            );
-            ::std::thread::sleep(::std::time::Duration::from_millis(backoff_ms));
-        }
-
-        match openidconnect::core::CoreProviderMetadata::discover(&oidc_issuer_url, http_client) {
-            Ok(provider_metadata) => {
-                cache.insert(issuer_url.to_string(), (provider_metadata.clone(), now));
-                tracing::debug!("OIDC: cached new provider metadata for {}", issuer_url);
-                return Ok(provider_metadata);
-            }
-            Err(e) => last_err = Some(e),
-        }
-    }
-
-    if let Some(entry) = cache.get(issuer_url) {
-        return Ok(entry.0.clone());
-    }
-
-    tracing::error!(
-        "OIDC: discovery failed for {} after {} retries: {:?}",
-        issuer_url,
-        MAX_DISCOVERY_RETRIES,
-        last_err
-    );
-    Err("Failed to discover OIDC provider metadata")
-}
-
-#[allow(clippy::type_complexity)]
-pub fn build_oidc_client(
-    config: &OidcConfig<'_>,
-    redirect_url: &str,
-) -> Result<
-    openidconnect::Client<
-        openidconnect::EmptyAdditionalClaims,
-        openidconnect::core::CoreAuthDisplay,
-        openidconnect::core::CoreGenderClaim,
-        openidconnect::core::CoreJweContentEncryptionAlgorithm,
-        openidconnect::core::CoreJsonWebKey,
-        openidconnect::core::CoreAuthPrompt,
-        openidconnect::StandardErrorResponse<openidconnect::core::CoreErrorResponseType>,
-        openidconnect::StandardTokenResponse<
-            openidconnect::IdTokenFields<
-                openidconnect::EmptyAdditionalClaims,
-                openidconnect::EmptyExtraTokenFields,
-                openidconnect::core::CoreGenderClaim,
-                openidconnect::core::CoreJweContentEncryptionAlgorithm,
-                openidconnect::core::CoreJwsSigningAlgorithm,
-            >,
-            openidconnect::core::CoreTokenType,
-        >,
-        openidconnect::StandardTokenIntrospectionResponse<
+type OidcClient = openidconnect::Client<
+    openidconnect::EmptyAdditionalClaims,
+    openidconnect::core::CoreAuthDisplay,
+    openidconnect::core::CoreGenderClaim,
+    openidconnect::core::CoreJweContentEncryptionAlgorithm,
+    openidconnect::core::CoreJsonWebKey,
+    openidconnect::core::CoreAuthPrompt,
+    openidconnect::StandardErrorResponse<openidconnect::core::CoreErrorResponseType>,
+    openidconnect::StandardTokenResponse<
+        openidconnect::IdTokenFields<
+            openidconnect::EmptyAdditionalClaims,
             openidconnect::EmptyExtraTokenFields,
-            openidconnect::core::CoreTokenType,
+            openidconnect::core::CoreGenderClaim,
+            openidconnect::core::CoreJweContentEncryptionAlgorithm,
+            openidconnect::core::CoreJwsSigningAlgorithm,
         >,
-        openidconnect::core::CoreRevocableToken,
-        openidconnect::StandardErrorResponse<openidconnect::RevocationErrorResponseType>,
-        openidconnect::EndpointSet,
-        openidconnect::EndpointNotSet,
-        openidconnect::EndpointNotSet,
-        openidconnect::EndpointNotSet,
-        openidconnect::EndpointMaybeSet,
-        openidconnect::EndpointMaybeSet,
+        openidconnect::core::CoreTokenType,
     >,
-    &'static str,
-> {
-    let http_client = get_http_client().map_err(|_| "Failed to get HTTP client")?;
-    let provider_metadata = get_or_cache_metadata(config.issuer_url, http_client)?;
+    openidconnect::StandardTokenIntrospectionResponse<
+        openidconnect::EmptyExtraTokenFields,
+        openidconnect::core::CoreTokenType,
+    >,
+    openidconnect::core::CoreRevocableToken,
+    openidconnect::StandardErrorResponse<openidconnect::RevocationErrorResponseType>,
+    openidconnect::EndpointSet,
+    openidconnect::EndpointNotSet,
+    openidconnect::EndpointNotSet,
+    openidconnect::EndpointNotSet,
+    openidconnect::EndpointMaybeSet,
+    openidconnect::EndpointMaybeSet,
+>;
 
-    let client = openidconnect::core::CoreClient::from_provider_metadata(
-        provider_metadata,
-        openidconnect::ClientId::new(config.client_id.to_string()),
-        Some(openidconnect::ClientSecret::new(
-            config.client_secret.to_string(),
-        )),
+/// Carries OpenID requests through the host `http.fetch` import.
+/// The host does not follow redirects and enforces its own limits.
+pub fn fetch_http(
+    request: openidconnect::HttpRequest,
+) -> Result<openidconnect::HttpResponse, ::std::io::Error> {
+    let method = match *request.method() {
+        http::Method::GET => Method::Get,
+        http::Method::POST => Method::Post,
+        _ => return Err(::std::io::Error::other("unsupported outbound method")),
+    };
+
+    let headers: Vec<Header> = request
+        .headers()
+        .iter()
+        .map(|(name, value)| Header {
+            name: name.as_str().to_string(),
+            value: value.as_bytes().to_vec(),
+        })
+        .collect();
+
+    let body = Some(request.body().clone()).filter(|body| !body.is_empty());
+    let url = request.uri().to_string();
+
+    let response = wit_http::fetch(&method, &url, &headers, body.as_deref())
+        .map_err(|error| ::std::io::Error::other(format!("outbound request failed: {error:?}")))?;
+
+    let mut builder = http::response::Builder::new().status(response.status);
+    for header in response.headers {
+        builder = builder.header(header.name, header.value);
+    }
+
+    builder
+        .body(response.body)
+        .map_err(|error| ::std::io::Error::other(error.to_string()))
+}
+
+/// Returns provider metadata from the shared cache, or discovers it and caches it for an hour.
+/// The signing keys are cached next to the metadata: serializing the metadata leaves them out.
+fn provider_metadata(issuer_url: &str) -> anyhow::Result<CoreProviderMetadata> {
+    let key = format!("metadata:{issuer_url}");
+
+    if let Some(bytes) = storage::shared_get(&key)
+        .map_err(|error| anyhow::anyhow!("metadata cache read failed: {error:?}"))?
+        && let Ok((metadata, keys)) =
+            serde_json::from_slice::<(CoreProviderMetadata, CoreJsonWebKeySet)>(&bytes)
+    {
+        return Ok(metadata.set_jwks(keys));
+    }
+
+    let issuer = IssuerUrl::new(issuer_url.to_string())?;
+    let metadata = CoreProviderMetadata::discover(&issuer, &fetch_http)?;
+    let bytes = serde_json::to_vec(&(&metadata, metadata.jwks()))?;
+
+    storage::shared_set(&key, &bytes, Some(METADATA_TTL_MILLIS))
+        .map_err(|error| anyhow::anyhow!("metadata cache write failed: {error:?}"))?;
+
+    Ok(metadata)
+}
+
+fn oidc_client(config: &OidcConfig<'_>, redirect_url: &str) -> anyhow::Result<OidcClient> {
+    let metadata = provider_metadata(config.issuer_url)?;
+
+    let client = CoreClient::from_provider_metadata(
+        metadata,
+        ClientId::new(config.client_id.to_string()),
+        Some(ClientSecret::new(config.client_secret.to_string())),
     )
-    .set_redirect_uri(
-        openidconnect::RedirectUrl::new(redirect_url.to_string())
-            .map_err(|_| "Invalid redirect URL")?,
-    );
+    .set_redirect_uri(RedirectUrl::new(redirect_url.to_string())?);
 
     Ok(client)
 }
 
-pub fn get_authorization_code(
+/// Builds the provider login URL and the flow state to store until the callback.
+pub fn start(
     config: &OidcConfig<'_>,
     redirect_url: &str,
-    original_uri: &str,
-    session_data: &mut crate::state::OidcSessionData,
-    now: i64,
-) -> Result<String, &'static str> {
-    let client = build_oidc_client(config, redirect_url)?;
+    redirect_to: &str,
+    now: u64,
+    offline_access: bool,
+) -> anyhow::Result<(String, Flow)> {
+    let client = oidc_client(config, redirect_url)?;
+    let (pkce_challenge, pkce_verifier) = PkceCodeChallenge::new_random_sha256();
 
-    let (pkce_challenge, pkce_verifier) = openidconnect::PkceCodeChallenge::new_random_sha256();
+    let mut authorize = client.authorize_url(
+        CoreAuthenticationFlow::AuthorizationCode,
+        CsrfToken::new_random,
+        Nonce::new_random,
+    );
+    if offline_access {
+        // Without this scope a provider does not hand out a refresh token.
+        authorize = authorize.add_scope(Scope::new("offline_access".to_string()));
+    }
+    let (auth_url, csrf_token, nonce) = authorize.set_pkce_challenge(pkce_challenge).url();
 
-    let (auth_url, csrf_token, nonce) = client
-        .authorize_url(
-            openidconnect::core::CoreAuthenticationFlow::AuthorizationCode,
-            openidconnect::CsrfToken::new_random,
-            openidconnect::Nonce::new_random,
-        )
-        .set_pkce_challenge(pkce_challenge)
-        .url();
-
-    session_data.flow = Some(OidcFlowState {
+    let flow = Flow {
         nonce: nonce.secret().to_string(),
         pkce_verifier: pkce_verifier.into_secret(),
-        redirect_to: original_uri.to_string(),
+        redirect_to: redirect_to.to_string(),
         csrf_token: csrf_token.secret().to_string(),
         time: now,
-    });
-    session_data.oidc_complete = None;
+    };
 
-    Ok(auth_url.to_string())
+    Ok((auth_url.to_string(), flow))
 }
 
-pub fn exchange_token(
+/// Exchanges the callback code and verifies the ID token. Returns the refresh token, if any.
+pub fn exchange_code(
     config: &OidcConfig<'_>,
     redirect_url: &str,
     code: &str,
-    flow: &OidcFlowState,
-) -> Result<Option<String>, &'static str> {
-    let http_client = get_http_client().map_err(|_| "Failed to get HTTP client")?;
-    let client = build_oidc_client(config, redirect_url)?;
+    flow: &Flow,
+) -> anyhow::Result<Option<String>> {
+    let client = oidc_client(config, redirect_url)?;
 
-    let code = openidconnect::AuthorizationCode::new(code.to_string());
+    let response = client
+        .exchange_code(AuthorizationCode::new(code.to_string()))?
+        .set_pkce_verifier(PkceCodeVerifier::new(flow.pkce_verifier.clone()))
+        .request(&fetch_http)?;
 
-    let token_response = client
-        .exchange_code(code)
-        .map_err(|_| "Token exchange failed")?
-        .set_pkce_verifier(openidconnect::PkceCodeVerifier::new(
-            flow.pkce_verifier.clone(),
-        ))
-        .request(http_client)
-        .map_err(|_| "Token request failed")?;
-
-    let id_token = token_response
+    let id_token = response
         .extra_fields()
         .id_token()
-        .ok_or("No ID token in response")?;
+        .ok_or_else(|| anyhow::anyhow!("token response has no ID token"))?;
 
-    id_token
-        .claims(
-            &client.id_token_verifier(),
-            &openidconnect::Nonce::new(flow.nonce.clone()),
-        )
-        .map_err(|e| {
-            tracing::error!("ID Token claims verification failed: {:?}", e);
-            "ID token verification failed"
-        })?;
+    id_token.claims(&client.id_token_verifier(), &Nonce::new(flow.nonce.clone()))?;
 
-    use openidconnect::OAuth2TokenResponse;
-    let refresh_token = token_response
+    Ok(response
         .refresh_token()
-        .map(|rt| rt.secret().to_string());
-
-    Ok(refresh_token)
+        .map(|token| token.secret().to_string()))
 }
 
-pub fn try_refresh_token(
+/// Refreshes the session. Keeps the old refresh token when the provider does not rotate it.
+pub fn refresh(
     config: &OidcConfig<'_>,
     redirect_url: &str,
     refresh_token: &str,
-) -> Result<Option<String>, &'static str> {
-    let http_client = get_http_client().map_err(|_| "Failed to get HTTP client")?;
-    let client = build_oidc_client(config, redirect_url)?;
+) -> anyhow::Result<Option<String>> {
+    let client = oidc_client(config, redirect_url)?;
 
-    let token_result = client
-        .exchange_refresh_token(&openidconnect::RefreshToken::new(refresh_token.to_string()))
-        .map_err(|_| "Token refresh failed")?
-        .request(http_client)
-        .map_err(|_| "Token refresh request failed")?;
+    let response = client
+        .exchange_refresh_token(&RefreshToken::new(refresh_token.to_string()))?
+        .request(&fetch_http)?;
 
-    use openidconnect::OAuth2TokenResponse;
-    let new_refresh_token = token_result
+    let new_refresh_token = response
         .refresh_token()
-        .map(|rt| rt.secret().to_string())
+        .map(|token| token.secret().to_string())
         .unwrap_or_else(|| refresh_token.to_string());
 
     Ok(Some(new_refresh_token))

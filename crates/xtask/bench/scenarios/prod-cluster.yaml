@@ -1,0 +1,51 @@
+# A cluster's ingress: the HTTP to HTTPS redirect is on and rate-limit is a global module. A public
+# site has nothing else, and an internal app is behind OIDC (Dex). 7 in 10 requests go to the site,
+# 3 to the app.
+name: prod-cluster
+ci: true
+https-redirect: true
+rate: 1500
+tls: sso.test
+script: cluster.js
+dex: true
+provider:
+  certificates:
+    - name: bench
+      hosts: [bench.test, sso.test, challenge.test, nobody.test, down.test, broken.test]
+      certificate-chain: {file: CERT}
+      private-key: {file: KEY}
+  modules:
+    - name: limit
+      type: rate-limit
+      weight: 30
+      global: true
+      enforced: true
+      capabilities: [client, logging]
+      config:
+        limit: {literal: "1000000000"}
+        address_limit: {literal: "1000000000"}
+        network_limit: {literal: "1000000000"}
+    - name: sso
+      type: oidc
+      weight: 10
+      capabilities: [storage, outbound-http, clock, secure-random, logging]
+      config:
+        issuer_url: {literal: "https://127.0.0.1:22330/dex"}
+        client_id: {literal: ksbh}
+        client_secret: {literal: e2e-client-secret}
+        allow-private-networks: {literal: "true"}
+  ingresses:
+    - name: site
+      host: bench.test
+      modules: []
+      paths:
+        - path: /
+          type: prefix
+          target: {service: {host: 127.0.0.1, port: UPSTREAM}}
+    - name: app
+      host: sso.test
+      modules: [sso]
+      paths:
+        - path: /
+          type: prefix
+          target: {service: {host: 127.0.0.1, port: UPSTREAM}}

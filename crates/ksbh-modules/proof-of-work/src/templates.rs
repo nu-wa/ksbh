@@ -5,18 +5,21 @@ pub struct ChallengeTemplate {
     pub challenge: ::std::string::String,
     pub difficulty: usize,
     pub url: ::std::string::String,
+    pub redirect_to: ::std::string::String,
 }
 
 pub fn render_challenge(
     challenge: &str,
     difficulty: usize,
     url: &str,
+    redirect_to: &str,
 ) -> Result<::std::string::String, askama::Error> {
     let template = ChallengeTemplate {
-        inline_css: ksbh_ui::SHARED_CSS,
+        inline_css: include_str!("../../../ksbh-ui/static/css/pages.css"),
         challenge: challenge.to_string(),
         difficulty,
         url: url.to_string(),
+        redirect_to: redirect_to.to_string(),
     };
     askama::Template::render(&template)
 }

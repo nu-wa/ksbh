@@ -93,7 +93,7 @@ pub fn resolve_value(
         ConfigSecretVariable::File { file } => {
             require_readable_file(key, file)?;
 
-            ::std::fs::read(&file).map_err(|source| ConfigurationError::InvalidPath {
+            ::std::fs::read(file).map_err(|source| ConfigurationError::InvalidPath {
                 key,
                 path: file.to_owned(),
                 source,
@@ -122,6 +122,10 @@ pub fn require_distinct_listeners(
     listeners: &[(&str, &SocketAddr)],
 ) -> Result<(), ConfigurationError> {
     for (index, (left_name, left)) in listeners.iter().enumerate() {
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "index comes from enumerating listeners"
+        )]
         for (right_name, right) in &listeners[index + 1..] {
             if listeners_overlap(left, right) {
                 return Err(ConfigurationError::InvalidValue {

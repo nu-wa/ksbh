@@ -43,45 +43,74 @@ impl HostRoutes {
 impl HostMatch {
     pub(crate) fn normalize(self) -> Result<Self, RoutingError> {
         match self {
-            Self::Exact(host) => {
-                if host.is_empty() {
+            Self::Exact(host) => Ok(Self::Exact(normalize_dns_name(&host)?)),
+            Self::Wildcard(host) => {
+                let Some(suffix) = host.strip_prefix("*.") else {
                     return Err(RoutingError::InvalidDefinition(
-                        "exact host match cannot be empty".to_string(),
-                    ));
-                }
-
-                Ok(Self::Exact(host.to_ascii_lowercase()))
-            }
-            Self::Wildcard(raw) => {
-                let Some(suffix) = raw.strip_prefix("*.") else {
-                    return Err(RoutingError::InvalidDefinition(
-                        "wildcard must start *.".to_string(),
+                        "wildcard host must start with `*.`".to_string(),
                     ));
                 };
 
-                if suffix.is_empty() {
-                    return Err(RoutingError::InvalidDefinition(
-                        "wildcard suffix cannot be empty".to_string(),
-                    ));
-                }
-
-                if suffix.contains('*') {
-                    return Err(RoutingError::InvalidDefinition(
-                        "wildcard suffix cannot contain *".to_string(),
-                    ));
-                }
-
-                for lbl in suffix.split('.') {
-                    if lbl.is_empty() {
-                        return Err(RoutingError::InvalidDefinition(
-                            "wildcard suffix contains an empty label".to_string(),
-                        ));
-                    }
-                }
-
-                Ok(Self::Wildcard(suffix.to_ascii_lowercase()))
+                Ok(Self::Wildcard(normalize_dns_name(suffix)?))
             }
             Self::Any => Ok(Self::Any),
         }
     }
+}
+
+fn normalize_dns_name(raw: &str) -> Result<String, RoutingError> {
+    let normalized = raw.to_ascii_lowercase();
+    let normalized = normalized.strip_suffix('.').unwrap_or(&normalized);
+
+    if normalized.is_empty() {
+        return Err(RoutingError::InvalidDefinition(
+            "host cannot be empty".to_string(),
+        ));
+    }
+
+    if normalized.len() > 253 {
+        return Err(RoutingError::InvalidDefinition(
+            "host cannot exceed 253 bytes".to_string(),
+        ));
+    }
+
+    if normalized.contains(':') {
+        return Err(RoutingError::InvalidDefinition(
+            "configured route host cannot contain a port".to_string(),
+        ));
+    }
+
+    for label in normalized.split('.') {
+        let bytes = label.as_bytes();
+
+        if bytes.is_empty() {
+            return Err(RoutingError::InvalidDefinition(
+                "host cannot contain an empty DNS label".to_string(),
+            ));
+        }
+
+        if bytes.len() > 63 {
+            return Err(RoutingError::InvalidDefinition(
+                "DNS label cannot exceed 63 bytes".to_string(),
+            ));
+        }
+
+        #[expect(clippy::indexing_slicing, reason = "empty labels are rejected above")]
+        if !bytes[0].is_ascii_alphanumeric() || !bytes[bytes.len() - 1].is_ascii_alphanumeric() {
+            return Err(RoutingError::InvalidDefinition(
+                "DNS label must start and end with an ASCII letter or digit".to_string(),
+            ));
+        }
+
+        if !bytes
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'-')
+        {
+            return Err(RoutingError::InvalidDefinition(
+                "DNS label may contain only ASCII letters, digits, or `-`".to_string(),
+            ));
+        }
+    }
+
+    Ok(normalized.to_string())
 }

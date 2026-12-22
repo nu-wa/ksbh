@@ -1,0 +1,15 @@
+[package]
+name = "ksbh-modules-runtime"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "ksbh_modules_runtime"
+path = "src/lib.rs"
+
+[dependencies]
+wasmtime = { workspace = true }
+
+[lints]
+workspace = true

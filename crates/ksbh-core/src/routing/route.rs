@@ -26,6 +26,11 @@ pub struct Route {
 pub struct MatchedRoute {
     pub target: RouteTarget,
     pub module_chain: ModuleChain,
+    /// What the route says about the HTTPS redirect, see [`ModuleSelection::builtin`].
+    /// `None` leaves it to `proxy.https_redirect`.
+    pub https_redirect: Option<bool>,
+    /// What the route says about response compression. `None` leaves it to `proxy.compression`.
+    pub compression: Option<bool>,
 }
 
 impl RouteDefinition {
@@ -35,16 +40,26 @@ impl RouteDefinition {
             target: self.target.normalize()?,
             modules: self.modules,
             path: {
-                if !self.path.starts_with('/') {
+                // Requests are matched in their normalized form, so routes are stored in it. The
+                // characters a client may send either way are written literally in a route.
+                let normalized = crate::proxy::request::path::normalize(&self.path)
+                    .filter(|path| path.starts_with('/'));
+                let Some(mut path) = normalized.map(::std::borrow::Cow::into_owned) else {
                     return Err(RoutingError::InvalidDefinition(
                         "path is invalid".to_string(),
                     ));
+                };
+                for literal in "!$&'()*+,=:@".chars() {
+                    path = path.replace(
+                        &format!("%{:02X}", u32::from(literal)),
+                        &literal.to_string(),
+                    );
                 }
 
                 match &self.path_type {
-                    PathType::Exact => self.path,
+                    PathType::Exact => path,
                     PathType::Prefix | PathType::ImplementationSpecific => {
-                        let trimmed = self.path.trim_end_matches('/');
+                        let trimmed = path.trim_end_matches('/');
 
                         if trimmed.is_empty() {
                             "/".to_string()
@@ -76,23 +91,41 @@ impl Route {
 
 impl PartialEq for Route {
     fn eq(&self, other: &Self) -> bool {
-        if self.path_type == other.path_type {
-            if match self.path_type {
+        self.path_type == other.path_type
+            && match self.path_type {
                 PathType::Exact => self.path == other.path,
                 PathType::Prefix | PathType::ImplementationSpecific => {
                     self.path.trim_end_matches('/') == other.path.trim_end_matches('/')
                 }
-            } {
-                return true;
             }
-        }
-        false
     }
 }
 
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn route_paths_are_written_the_way_requests_arrive() {
+        for (configured, stored) in [
+            ("/café", "/caf%C3%A9"),
+            ("/my files/", "/my%20files"),
+            ("/%40internal", "/@internal"),
+            ("//a/./%61", "/a/a"),
+        ] {
+            let route = RouteDefinition {
+                host: super::super::HostMatch::Any,
+                path: configured.to_string(),
+                path_type: PathType::Prefix,
+                target: RouteTargetDefinition::Static {
+                    list_directory: None,
+                },
+                modules: ModuleSelection::default(),
+            };
+            let normalized = route.normalize().map(|route| route.path);
+            assert_eq!(normalized.ok().as_deref(), Some(stored), "{configured}");
+        }
+    }
 
     #[test]
     fn path_matching() {

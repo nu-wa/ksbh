@@ -1,9 +1,8 @@
 use ::std::sync::Arc;
 
-use ksbh_modules_runtime::CompiledModule;
-
 use crate::{
     certs::{CertificateDefinition, CertificateId},
+    modules::wasm::CompiledModule,
     routing::{ModuleDefinition, ModuleSelection, RouteDefinition, RouteTargetDefinition},
 };
 

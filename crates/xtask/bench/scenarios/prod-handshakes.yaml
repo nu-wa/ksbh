@@ -1,0 +1,19 @@
+# A new TLS connection for every request.
+name: prod-handshakes
+full: true
+rate: 300
+tls: bench.test
+new-connections: true
+provider:
+  certificates: 
+    - name: bench
+      hosts: [bench.test, sso.test, challenge.test, nobody.test, down.test, broken.test]
+      certificate-chain: {file: CERT}
+      private-key: {file: KEY}
+  modules: []
+  ingresses:
+    - name: bench
+      paths:
+        - path: /
+          type: prefix
+          target: {service: {host: 127.0.0.1, port: UPSTREAM}}

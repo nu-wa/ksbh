@@ -17,7 +17,7 @@ impl Default for PyroscopeConfig {
     fn default() -> Self {
         Self {
             endpoint: String::new(),
-            sample_rate: NonZeroU32::new(100).unwrap(),
+            sample_rate: NonZeroU32::MIN.saturating_add(99),
         }
     }
 }

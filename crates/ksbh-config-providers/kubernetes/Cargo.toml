@@ -6,19 +6,15 @@ description = "Kubernetes config provider for KSBH"
 
 [dependencies]
 ksbh-core = { path = "../../ksbh-core" }
-ksbh-types = { workspace = true }
 kube = { workspace = true }
 k8s-openapi = { workspace = true }
 tokio = { workspace = true }
-async-trait = { workspace = true }
 tracing = { workspace = true }
 futures = { workspace = true }
-hashbrown = { workspace = true }
-dashmap = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
-pingora = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true }
+
+[lints]
+workspace = true

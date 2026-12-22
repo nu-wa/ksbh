@@ -4,21 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-bytes = { workspace = true }
-http = { workspace = true }
-ksbh-modules-abi = { path = "../ksbh-modules-abi/" }
-thiserror = { workspace = true }
-anyhow = { workspace = true }
+wit-bindgen = { version = "0.64.1", default-features = false, features = ["macros", "realloc"] }
 
-[dev-dependencies]
-tracing = { workspace = true }
-proptest = { workspace = true }
-criterion = { workspace = true }
-
-[features]
-test-utils = []
-
-[[bench]]
-name = "ffi_boundary"
-harness = false
-path = "benches/ffi_boundary.rs"
+[lints]
+workspace = true

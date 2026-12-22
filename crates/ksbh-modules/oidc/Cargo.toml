@@ -7,42 +7,22 @@ edition = "2024"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-base64 = { workspace = true }
-serde = { workspace = true }
-rmp-serde = { workspace = true }
-dashmap = { workspace = true }
-bytes = { workspace = true }
-http = { workspace = true }
-tracing = { workspace = true }
-urlencoding = { workspace = true }
-thiserror = { workspace = true }
+aes-gcm = "0.10.3"
 anyhow = { workspace = true }
+base64 = { workspace = true }
+blake3 = { workspace = true }
+http = { workspace = true }
+rmp-serde = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 # KSBH
 ksbh-modules-sdk = { path = "../../ksbh-modules-sdk/" }
-ksbh-core = { path = "../../ksbh-core/" }
-ksbh-types = { workspace = true }
-
-
-[dependencies.jsonwebtoken]
-workspace = true
-default-features = false
-features = ["rust_crypto", "use_pem"]
 
 [dependencies.openidconnect]
 version = "4.0.1"
 default-features = false
-features = ["reqwest-blocking", "rustls-tls", "timing-resistant-secret-traits"]
+features = ["timing-resistant-secret-traits"]
 
-[dependencies.reqwest]
+[lints]
 workspace = true
-default-features = false
-features = ["blocking", "json", "rustls-tls"]
-
-[dev-dependencies]
-criterion = { workspace = true }
-
-[[bench]]
-name = "oidc"
-harness = false
-path = "benches/oidc.rs"

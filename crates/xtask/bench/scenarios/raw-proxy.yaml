@@ -1,0 +1,13 @@
+# Plain HTTP proxying, no modules.
+name: raw-proxy
+ci: true
+rate: 2000
+provider:
+  certificates: []
+  modules: []
+  ingresses:
+    - name: bench
+      paths:
+        - path: /
+          type: prefix
+          target: {service: {host: 127.0.0.1, port: UPSTREAM}}

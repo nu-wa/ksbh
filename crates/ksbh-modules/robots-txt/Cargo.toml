@@ -7,20 +7,7 @@ edition = "2024"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-bytes = { workspace = true }
-http = { workspace = true }
-tracing = { workspace = true }
-thiserror = { workspace = true }
-anyhow = { workspace = true }
-
-# KSBH
 ksbh-modules-sdk = { path = "../../ksbh-modules-sdk/" }
-ksbh-core = { path = "../../ksbh-core/" }
 
-[dev-dependencies]
-criterion = { workspace = true }
-
-[[bench]]
-name = "robots_txt"
-harness = false
-path = "benches/robots_txt.rs"
+[lints]
+workspace = true

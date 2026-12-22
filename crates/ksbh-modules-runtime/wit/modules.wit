@@ -1,0 +1,387 @@
+package ksbh:module@0.1.0;
+
+interface types {
+    enum scheme {
+        http,
+        https,
+    }
+
+    enum module-event {
+        before-routing,
+        matched-request,
+        /// Runs on the response before it is sent: the upstream's, and every one KSBH writes itself.
+        on-response,
+    }
+
+    variant file-error {
+        not-found,
+        too-large,
+        invalid-name,
+        /// The file is not what `data` expects of it.
+        invalid-format,
+        /// The module's folder has no room for the file.
+        full,
+        host-failure,
+    }
+
+    variant db-value {
+        null,
+        integer(s64),
+        real(f64),
+        text(string),
+        blob(list<u8>),
+    }
+
+    variant database-error {
+        /// Postgres did not accept the statement. The text says why.
+        invalid-statement(string),
+        /// The statement does something the module's role may not, or changes data through
+        /// `database.query`.
+        denied,
+        /// The answer has more rows or bytes than a module may read at once.
+        too-large,
+        /// The statement ran past its deadline.
+        timeout,
+        /// The database has no room left.
+        full,
+        /// A constraint of the table, such as a unique key, was violated.
+        constraint,
+        host-failure,
+    }
+
+    enum capability {
+        secure-random,
+        outbound-http,
+        request-body,
+        storage,
+        clock,
+        logging,
+        client,
+        /// The `files` and `data` interfaces: read-only access to the files in the module's own folder.
+        files,
+        /// The `files-write` interface: write and delete files in the module's own folder.
+        /// Off unless the operator allows it.
+        files-write,
+        /// The `database` interface: read-only queries on the module's own Postgres schema.
+        database,
+        /// The `database-write` interface: statements that change the module's own Postgres schema.
+        /// Off unless the operator allows it.
+        database-write,
+    }
+
+    /// The expensive parts of a request. KSBH builds one only for a module that lists it in
+    /// `module-metadata.reads`, and gives every other module an empty list in its place. The other
+    /// request fields are always filled in.
+    enum request-part {
+        headers,
+        cookies,
+        query-parameters,
+    }
+
+    enum log-level {
+        error,
+        warn,
+        info,
+        debug,
+    }
+
+    variant method {
+        get,
+        post,
+        put,
+        head,
+        delete,
+        patch,
+        options,
+        connect,
+        trace,
+        other(string),
+    }
+
+    variant outcome {
+        continue-request(request-changes),
+        respond(response),
+        /// Only for `on-response`: changes the response headers. The status and body stay.
+        edit-response(response-changes),
+    }
+
+    variant module-error {
+        invalid-configuration(string),
+        invalid-request(string),
+        host-operation-failed(string),
+        internal(string),
+    }
+
+    variant call {
+        before-routing(request-call),
+        matched-request(request-call),
+        on-response(request-call),
+    }
+
+    variant header-operation {
+        remove(string),
+        set(header),
+        append(header),
+    }
+
+    record header {
+        name: string,
+        value: list<u8>,
+    }
+
+    record query-parameter {
+        name: string,
+        value: string,
+    }
+
+    record request-cookie {
+        name: string,
+        value: string,
+    }
+
+    record module-metadata {
+        mod-type: string,
+        events: list<module-event>,
+        capabilities: list<capability>,
+        reads: list<request-part>,
+    }
+
+    record request {
+        method: method,
+        scheme: scheme,
+        authority: string,
+        host: string,
+        port: u16,
+        path-and-query: string,
+        query-parameters: list<query-parameter>,
+        headers: list<header>,
+        cookies: list<request-cookie>,
+        client-ip: string,
+        body: option<list<u8>>,
+    }
+
+    record response {
+        status: u16,
+        headers: list<header>,
+        body: list<u8>,
+    }
+
+    record response-changes {
+        headers: list<header-operation>,
+    }
+
+    /// The response an `on-response` call is about.
+    record response-head {
+        status: u16,
+        headers: list<header>,
+    }
+
+    record request-changes {
+        headers: list<header-operation>,
+    }
+    
+    record module-config {
+        name: string,
+        value: string,
+    }
+
+    record request-call {
+        request: request,
+        configuration: list<module-config>,
+        module-name: string,
+        /// Configured callback path prefix, `modules.callback_path`. A callback is `{callback-path}{module-name}/callback`.
+        callback-path: string,
+        /// Set only for `on-response`.
+        response: option<response-head>,
+    }
+}
+
+interface storage {
+    variant storage-error {
+        invalid-key,
+        value-too-large,
+        invalid-ttl,
+        host-failure,
+    }
+
+    session-get: func(key: string) -> result<option<list<u8>>, storage-error>;
+    
+    session-set: func(key: string, value: list<u8>, ttl-milliseconds: option<u64>) -> result<_, storage-error>;
+
+    session-delete: func(key: string) -> result<_, storage-error>;
+
+    session-take: func(key: string) -> result<option<list<u8>>, storage-error>;
+
+    /// Gives the client a new session id and sets a new session cookie on the response. Session
+    /// values stored so far, by any module, are no longer reachable; values stored after this call
+    /// belong to the new session. Call it when the client gains privileges, such as after a login.
+    session-renew: func() -> result<_, storage-error>;
+
+    shared-get: func(key: string) -> result<option<list<u8>>, storage-error>;
+
+    shared-set: func(key: string, value: list<u8>, ttl-milliseconds: option<u64>) -> result<_, storage-error>;
+
+    shared-delete: func(key: string) -> result<_, storage-error>;
+
+    /// Stores `value` only if `key` has no value yet. Returns true for exactly one of any number
+    /// of concurrent callers on this instance.
+    shared-insert: func(key: string, value: list<u8>, ttl-milliseconds: option<u64>) -> result<bool, storage-error>;
+}
+
+interface module {
+    use types.{call, outcome, module-error, module-event, module-metadata, capability, module-config};
+
+    metadata: func() -> module-metadata;
+    validate-config: func(configuration: list<module-config>) -> result<_, module-error>;
+    handle: func(input: call) -> result<outcome, module-error>;
+}
+
+/// What KSBH has recorded about the client of the current request. KSBH only counts; what the
+/// numbers mean is up to the module.
+interface client {
+    enum scope {
+        /// The KSBH session. Exists only once the client has sent back a valid session cookie.
+        session,
+        /// IPv4 /32 or IPv6 /64 by default.
+        address,
+        /// IPv4 /24 or IPv6 /48 by default.
+        network,
+    }
+
+    /// Event counts that decay exponentially.
+    record counts {
+        requests: f64,
+        success: f64,
+        client-errors: f64,
+        /// Different paths that answered 404 or 410.
+        missing-paths: f64,
+        server-errors: f64,
+        /// Requests a module answered with an error status. Not included in `client-errors`.
+        blocked: f64,
+    }
+
+    record info {
+        /// Identifies this key. Opaque, and the same for every request that shares the key.
+        id: string,
+        /// 10 second half-life.
+        recent: counts,
+        /// 10 minute half-life.
+        history: counts,
+        age-seconds: u64,
+        /// Estimate of how many different addresses used this key.
+        distinct-addresses: f64,
+    }
+
+    record asn {
+        number: u32,
+        organization: string,
+    }
+
+    /// Facts that need switching on in the KSBH configuration. A field is none when its feature
+    /// is off or has no answer for this client.
+    record fingerprint {
+        /// JA4 of the client's TLS ClientHello. Needs `proxy.ja4`.
+        ja4: option<string>,
+        /// Who announces the client's address. Needs `proxy.asn_database`.
+        asn: option<asn>,
+    }
+
+    get: func(scope: scope) -> option<info>;
+    fingerprints: func() -> fingerprint;
+
+    /// Adds to a named counter of this client, with a 10 minute half-life. For events only a
+    /// module can see, such as a failed login.
+    add: func(scope: scope, name: string, amount: f64);
+    signal: func(scope: scope, name: string) -> f64;
+}
+
+/// Files in the module's own folder, `<modules.data_directory>/<module name>/`. KSBH creates the
+/// folder and the operator puts files in it. A name is a plain file name: letters, digits, `.`,
+/// `_` and `-`, not starting with a dot. Symlinks are refused. KSBH keeps what it read in memory
+/// for a short while and reads the file again when it changes.
+interface files {
+    use types.{file-error};
+
+    read: func(name: string) -> result<list<u8>, file-error>;
+
+    names: func() -> result<list<string>, file-error>;
+}
+
+/// Changes to the files of the module's own folder. A file is replaced in one step, so a reader
+/// never sees half of it. Names follow the rules of `files`, and a file over the size limit or a
+/// folder over its quota is refused.
+interface files-write {
+    use types.{file-error};
+
+    write: func(name: string, bytes: list<u8>) -> result<_, file-error>;
+
+    /// Deleting a file that is not there is `not-found`.
+    delete: func(name: string) -> result<_, file-error>;
+}
+
+/// Lookups in files of the module's folder that KSBH reads and parses, so a module does not.
+/// Lines starting with `#` and empty lines are skipped.
+interface data {
+    use types.{file-error};
+
+    /// In a file of `network [label]` lines, such as `10.0.0.0/8 office` or `2001:db8::/32`: the
+    /// label of the longest network that holds `address`, empty when the line has none. A line
+    /// with an address and no length is a single host.
+    match-ip: func(file: string, address: string) -> result<option<string>, file-error>;
+
+    /// In a file of `key [value]` lines: the value of `key`, empty when the line has none.
+    get: func(file: string, key: string) -> result<option<string>, file-error>;
+}
+
+/// The module's own Postgres schema, which only the module's role can use. KSBH runs every
+/// statement in a transaction of its own, and stops one that runs too long, returns too many rows
+/// or grows the schema past its limit. Booleans come back as integers. Cast other types that are
+/// not numbers, text or bytes to text.
+interface database {
+    use types.{db-value, database-error};
+
+    /// Runs one statement that does not change anything, with `$1`, `$2` placeholders,
+    /// and returns its rows.
+    query: func(sql: string, params: list<db-value>) -> result<list<list<db-value>>, database-error>;
+}
+
+interface database-write {
+    use types.{db-value, database-error};
+
+    /// Runs one statement that may change data or tables and returns how many rows it changed.
+    execute: func(sql: string, params: list<db-value>) -> result<u64, database-error>;
+}
+
+interface http {
+    use types.{header, method, response};
+
+    variant fetch-error {
+        forbidden(string),
+        invalid-request(string),
+        timeout,
+        response-too-large,
+        failed(string),
+    }
+
+    fetch: func(method: method, url: string, headers: list<header>, body: option<list<u8>>) -> result<response, fetch-error>;
+}
+
+interface log {
+    use types.{log-level};
+
+    log: func(level: log-level, message: string);
+}
+
+world ksbh-module {
+    import client;
+    import files;
+    import data;
+    import files-write;
+    import database;
+    import database-write;
+    import storage;
+    import http;
+    import log;
+
+    export module;
+}

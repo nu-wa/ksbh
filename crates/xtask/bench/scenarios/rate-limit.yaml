@@ -1,0 +1,21 @@
+# One module that lets every request through.
+name: rate-limit
+rate: 2000
+provider:
+  certificates: []
+  modules:
+    - name: limit
+      type: rate-limit
+      weight: 0
+      capabilities: [client, logging]
+      config:
+        limit: {literal: "1000000000"}
+        address_limit: {literal: "1000000000"}
+        network_limit: {literal: "1000000000"}
+  ingresses:
+    - name: bench
+      modules: [limit]
+      paths:
+        - path: /
+          type: prefix
+          target: {service: {host: 127.0.0.1, port: UPSTREAM}}

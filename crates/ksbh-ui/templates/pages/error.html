@@ -1,29 +1,28 @@
 {% extends "layouts/minimal.html" %}
 
-{% block title %}{{ status_code }} - ksbh{% endblock %}
+{% block title %}{{ status_code }} - {{ title }}{% endblock %}
 
 {% block body %}
-<section class="ksbh-screen">
-    <div class="ksbh-screen__grid" aria-hidden="true"></div>
-    <section class="ksbh-stage">
-        <div class="ksbh-stage__header">
-            <div class="ksbh-stage__kicker">Static Http Response</div>
-            <div class="ksbh-stage__rule"></div>
+<div class="ksbh-screen">
+    <header class="ksbh-bar"><span><b>ksbh</b>/ error</span><span>{{ host }}</span></header>
+    <main class="ksbh-main">
+        <div class="ksbh-status">
+            <span class="ksbh-code">{{ status_code }}</span>
+            <h1 class="ksbh-title">{{ title }}</h1>
         </div>
-
-        <div class="ksbh-stage__body">
-            <div class="ksbh-stage__main">
-                <div class="ksbh-stage__code">{{ status_code }}</div>
-                <h1 class="ksbh-stage__title">{{ title }}</h1>
-            </div>
-
-            <aside class="ksbh-stage__side">
-                <div class="ksbh-stage__status">
-                    <span class="ksbh-stage__status-dot"></span>
-                    <span>{{ status_code }} / {{ title }}</span>
-                </div>
-            </aside>
+        <p class="ksbh-text">{{ message }}</p>
+        <div class="ksbh-rows">
+            <div><span>request</span><span>{{ method }} {{ path }}</span></div>
+            {% match origin_failure %}{% when Some with (failure) %}
+            <div><span>your browser</span><span>ok</span></div>
+            <div><span>ksbh</span><span>ok</span></div>
+            <div><span>{{ host }}</span><span class="is-failed">{{ failure }}</span></div>
+            {% when None %}{% endmatch %}
         </div>
-    </section>
-</section>
+        <div class="ksbh-actions">
+            <a class="ksbh-button ksbh-button--primary" href="">Try again</a>
+            <a class="ksbh-button" href="/">Go to homepage</a>
+        </div>
+    </main>
+</div>
 {% endblock %}

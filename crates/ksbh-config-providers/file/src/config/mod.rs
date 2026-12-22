@@ -1,18 +1,50 @@
+use ::std::collections::HashSet;
+
+use ksbh_core::{
+    certs::{CertificateDefinition, CertificateId, CertificateMaterial},
+    configuration::ConfigSecretVariable,
+    routing::HostMatch,
+};
+
 pub mod ingress;
 pub mod modules;
 
-pub use ksbh_types::error::ConfigError;
+pub use ksbh_core::error::ConfigError;
 
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct FileConfig {
-    pub modules: Option<Vec<modules::FileConfigModules>>,
+    #[serde(default)]
+    pub modules: Vec<modules::FileConfigModule>,
+    #[serde(default)]
     pub ingresses: Vec<ingress::FileConfigIngress>,
+    #[serde(default)]
+    pub certificates: Vec<FileCertificate>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct FileCertificate {
+    pub name: String,
+    pub hosts: Vec<String>,
+    pub certificate_chain: ksbh_core::configuration::ConfigSecretVariable,
+    pub private_key: ksbh_core::configuration::ConfigSecretVariable,
 }
 
 impl FileConfig {
     pub fn load(config_path: &::std::path::Path) -> Result<Self, ConfigError> {
+        let text = ::std::fs::read_to_string(config_path).map_err(|error| {
+            ConfigError::Config(format!("cannot read '{}': {error}", config_path.display()))
+        })?;
+
+        if text.trim().is_empty() {
+            return Err(ConfigError::Validation(
+                "configuration file is blank; keeping the last valid configuration".to_string(),
+            ));
+        }
+
         let cfg = config::Config::builder()
-            .add_source(config::File::with_name(config_path.to_str().unwrap()).required(true))
+            .add_source(config::File::from(config_path).required(true))
             .build()?;
 
         let cfg: Self = cfg.try_deserialize()?;
@@ -23,41 +55,105 @@ impl FileConfig {
     }
 
     fn validate(&self) -> Result<(), ConfigError> {
+        let mut module_names = HashSet::new();
+
+        for module in &self.modules {
+            if module.name.trim().is_empty() {
+                return Err(ConfigError::Validation(
+                    "module name cannot be empty".to_string(),
+                ));
+            }
+
+            if !module_names.insert(module.name.as_str()) {
+                return Err(ConfigError::Validation(format!(
+                    "duplicate module name '{}'",
+                    module.name
+                )));
+            }
+
+            if module.mod_type.trim().is_empty() {
+                return Err(ConfigError::Validation(format!(
+                    "module '{}' has an empty type",
+                    module.name
+                )));
+            }
+
+            for (key, value) in &module.config {
+                if key.trim().is_empty() {
+                    return Err(ConfigError::Validation(format!(
+                        "module '{}' has an empty configuration key",
+                        module.name
+                    )));
+                }
+
+                match value {
+                    modules::FileConfigValue::Environment(variable)
+                        if variable.trim().is_empty() =>
+                    {
+                        return Err(ConfigError::Validation(format!(
+                            "module '{}' configuration '{}' has an empty environment variable",
+                            module.name, key
+                        )));
+                    }
+                    modules::FileConfigValue::File(path) if path.as_os_str().is_empty() => {
+                        return Err(ConfigError::Validation(format!(
+                            "module '{}' configuration '{}' has an empty file path",
+                            module.name, key
+                        )));
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        let mut certificate_names = HashSet::new();
+
+        for cert in &self.certificates {
+            if cert.name.trim().is_empty() {
+                return Err(ConfigError::Validation(
+                    "certificate name cannot be empty".to_string(),
+                ));
+            }
+
+            if !certificate_names.insert(cert.name.as_str()) {
+                return Err(ConfigError::Validation(format!(
+                    "duplicate certificate name '{}'",
+                    cert.name
+                )));
+            }
+        }
+
+        let mut ingress_names = HashSet::new();
+
         for ingress in &self.ingresses {
-            match psl::suffix(ingress.host.as_bytes()) {
-                Some(_) => {}
-                None => {
-                    // The PSL rejects any TLD that isn't on the public suffix
-                    // list. RFC 6761 reserves `.localhost`, `.test`, `.invalid`,
-                    // and (per RFC 2606) `.example` for documentation, but only
-                    // `.example` is in PSL. The bench needs `.example` to work,
-                    // and we want `--release` to stay strict. So:
-                    //   * debug build (`cargo build`): warn, accept.
-                    //   * release build (`cargo build --release`): hard error.
-                    // The bench's ksbh image is built with `cargo build`
-                    // (default = debug) per `bench/Dockerfile.ksbh`, so it
-                    // takes the warn-and-continue path. Production deployments
-                    // use `docker/build/release.Dockerfile` which runs
-                    // `cargo build --release`, so they stay strict.
-                    #[cfg(debug_assertions)]
-                    {
-                        tracing::warn!(
-                            "ksbh (debug build): ingress host '{}' has no public TLD; \
-                         allowing it. This is an error in --release. If you \
-                         didn't intend to use a non-public TLD, fix the \
-                         ingress host. If you did, build with --release \
-                         to enforce strict psl.",
-                            ingress.host,
-                        );
-                    }
-                    #[cfg(not(debug_assertions))]
-                    {
-                        tracing::error!(
-                            "ingress host '{}' has no public TLD; rejecting config",
-                            ingress.host,
-                        );
-                        return Err(ConfigError::Validation("Invalid tld".into()));
-                    }
+            if ingress.name.trim().is_empty() {
+                return Err(ConfigError::Validation(
+                    "ingress name cannot be empty".to_string(),
+                ));
+            }
+
+            if !ingress_names.insert(ingress.name.as_str()) {
+                return Err(ConfigError::Validation(format!(
+                    "duplicate ingress name '{}'",
+                    ingress.name
+                )));
+            }
+
+            if ingress.host.as_deref().is_some_and(str::is_empty) {
+                return Err(ConfigError::Validation(format!(
+                    "ingress '{}' has an empty host",
+                    ingress.name
+                )));
+            }
+
+            let mut routes = HashSet::new();
+
+            for path in &ingress.paths {
+                if !routes.insert((path.path.as_str(), &path.path_type)) {
+                    return Err(ConfigError::Validation(format!(
+                        "ingress '{}' has duplicate route '{}'",
+                        ingress.name, path.path
+                    )));
                 }
             }
         }
@@ -66,41 +162,64 @@ impl FileConfig {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+impl FileCertificate {
+    pub fn into_definition(
+        self,
+        source: ksbh_core::runtime::SourceId,
+        source_order: u64,
+        config_directory: &::std::path::Path,
+    ) -> CertificateDefinition {
+        let Self {
+            name,
+            hosts,
+            certificate_chain,
+            private_key,
+        } = self;
 
-    #[test]
-    fn test_config_from_file() {
-        let ctx = crate::test_utils::Context::new(
-            "
-modules:
-  - name: 'some_module'
-    global: false
-    weight: 100
-    type: robotsdottxt
-    requires_body: false
-  - name: 'some_other_module'
-    weight: 200
-    type: robotsdottxt
-ingresses:
-  - name: 'some_ingress'
-    host: 'local.host'
-    paths:
-      - path: '/'
-        type: 'prefix'
-        backend: 'static'
-        ",
-        );
+        let resolve = |field: &'static str, value: ConfigSecretVariable| -> Result<Vec<u8>, ()> {
+            match value {
+                ConfigSecretVariable::Literal(v) => Ok(v.into_bytes()),
+                ConfigSecretVariable::File { file } => {
+                    let path = if file.is_absolute() {
+                        file
+                    } else {
+                        config_directory.join(file)
+                    };
 
-        let file_config = FileConfig::load(ctx.tmp_file.path()).unwrap();
+                    ::std::fs::read(&path).map_err(|error| {
+                        tracing::warn!(certificate = %name, field, path = %path.display(), ?error, "failed to read cert material");
+                    })
+                }
+            }
+        };
 
-        let modules = file_config.modules.unwrap();
-        assert_eq!(modules.len(), 2);
-        assert_eq!(modules[0].global, false);
-        assert_eq!(modules[0].r#type, "robotsdottxt");
-        assert_eq!(modules[1].global, false);
-        assert_eq!(modules[1].r#type, "robotsdottxt");
-        assert_eq!(&modules[1].name, "some_other_module");
+        let material = match (
+            resolve("certificate-chain", certificate_chain),
+            resolve("private-key", private_key),
+        ) {
+            (Ok(cert_chain_pem), Ok(private_key_pem)) => CertificateMaterial::Available {
+                certificate_chain_pem: cert_chain_pem,
+                private_key_pem,
+            },
+            _ => CertificateMaterial::TemporarilyUnavailable,
+        };
+
+        let hosts = hosts
+            .into_iter()
+            .map(|host| {
+                if host.starts_with("*.") {
+                    HostMatch::Wildcard(host)
+                } else {
+                    HostMatch::Exact(host)
+                }
+            })
+            .collect();
+
+        CertificateDefinition {
+            id: CertificateId::new(source, name),
+            source_order,
+            hosts,
+            material,
+        }
     }
 }

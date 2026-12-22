@@ -1,0 +1,4 @@
+# No proxy at all: the ceiling of k6 and the test backend.
+name: upstream-direct
+target: upstream
+rate: 2000

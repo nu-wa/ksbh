@@ -6,16 +6,10 @@ description = "File-based config provider for KSBH"
 
 [dependencies]
 ksbh-core = { path = "../../ksbh-core" }
-ksbh-types = { workspace = true }
 serde = { workspace = true }
-serde_yaml = "0.9"
-notify = { workspace = true, features = ["macos_kqueue"] }
-tokio = { workspace = true }
-async-trait = { workspace = true }
+tokio = { workspace = true, features = ["fs", "time", "macros"] }
 tracing = { workspace = true }
-hashbrown = { workspace = true }
 pingora-core = { workspace = true }
-psl = { workspace = true }
 
 [dependencies.config]
 workspace = true
@@ -23,4 +17,6 @@ workspace = true
 [dev-dependencies]
 tempfile = { workspace = true }
 tokio = { workspace = true }
-ksbh-types = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

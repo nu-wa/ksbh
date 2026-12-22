@@ -1,0 +1,14 @@
+# One client hitting a failing backend.
+name: reputation-500
+rate: 2000
+path: /status/500
+expect: [500]
+provider:
+  certificates: []
+  modules: []
+  ingresses:
+    - name: bench
+      paths:
+        - path: /
+          type: prefix
+          target: {service: {host: 127.0.0.1, port: UPSTREAM}}

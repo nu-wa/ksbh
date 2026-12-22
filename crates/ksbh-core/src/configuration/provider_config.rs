@@ -2,6 +2,8 @@ use ::std::path::PathBuf;
 
 use serde::Deserialize;
 
+use tokio::time::Duration;
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProviderConfig {
@@ -11,19 +13,10 @@ pub enum ProviderConfig {
 
     Kubernetes {
         watch_namespace: Option<String>,
-
         ingress_class: String,
-
-        cross_namespace_secrets: CrossNamespaceSecretsPolicy,
+        #[serde(default = "default_retry_interval", with = "humantime_serde")]
+        retry_interval: Duration,
     },
-}
-
-#[derive(Debug, Clone, Copy, Default, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CrossNamespaceSecretsPolicy {
-    #[default]
-    Allow,
-    Deny,
 }
 
 impl Default for ProviderConfig {
@@ -31,7 +24,11 @@ impl Default for ProviderConfig {
         Self::Kubernetes {
             watch_namespace: None,
             ingress_class: crate::constants::KSBH_INGRESS_CLASS.to_string(),
-            cross_namespace_secrets: CrossNamespaceSecretsPolicy::Allow,
+            retry_interval: default_retry_interval(),
         }
     }
+}
+
+fn default_retry_interval() -> Duration {
+    Duration::from_secs(5)
 }

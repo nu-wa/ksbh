@@ -1,0 +1,54 @@
+# The raw proxy with 5 rate-limit module(s) in a row, to see what each added module costs.
+name: modules-5
+full: true
+rate: 2000
+provider:
+  certificates: []
+  modules:
+    - name: limit1
+      type: rate-limit
+      weight: 99
+      capabilities: [client, logging]
+      config:
+        limit: {literal: "1000000000"}
+        address_limit: {literal: "1000000000"}
+        network_limit: {literal: "1000000000"}
+    - name: limit2
+      type: rate-limit
+      weight: 98
+      capabilities: [client, logging]
+      config:
+        limit: {literal: "1000000000"}
+        address_limit: {literal: "1000000000"}
+        network_limit: {literal: "1000000000"}
+    - name: limit3
+      type: rate-limit
+      weight: 97
+      capabilities: [client, logging]
+      config:
+        limit: {literal: "1000000000"}
+        address_limit: {literal: "1000000000"}
+        network_limit: {literal: "1000000000"}
+    - name: limit4
+      type: rate-limit
+      weight: 96
+      capabilities: [client, logging]
+      config:
+        limit: {literal: "1000000000"}
+        address_limit: {literal: "1000000000"}
+        network_limit: {literal: "1000000000"}
+    - name: limit5
+      type: rate-limit
+      weight: 95
+      capabilities: [client, logging]
+      config:
+        limit: {literal: "1000000000"}
+        address_limit: {literal: "1000000000"}
+        network_limit: {literal: "1000000000"}
+  ingresses:
+    - name: bench
+      modules: [limit1, limit2, limit3, limit4, limit5]
+      paths:
+        - path: /
+          type: prefix
+          target: {service: {host: 127.0.0.1, port: UPSTREAM}}

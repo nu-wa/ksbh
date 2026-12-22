@@ -3,47 +3,33 @@
 {% block title %}Security Check - ksbh{% endblock %}
 
 {% block body %}
-<section class="ksbh-screen" data-difficulty="{{ difficulty }}">
-    <div class="ksbh-screen__grid" aria-hidden="true"></div>
-    <section class="ksbh-stage ksbh-stage--pow">
-        <div class="ksbh-stage__header">
-            <div class="ksbh-stage__kicker">Proof Of Work Challenge</div>
-            <div class="ksbh-stage__rule"></div>
-        </div>
-
-        <div class="ksbh-stage__body">
-            <div class="ksbh-stage__main">
-                <h1 class="ksbh-stage__title">Verifying You're Human</h1>
-                <p class="ksbh-stage__summary">
-                    This should only take a few seconds.
-                </p>
-
-                <div class="ksbh-stage__panel ksbh-stage__panel--feature">
-                    <div class="ksbh-stage__panel-label">Status</div>
-                    <div class="ksbh-stage__status-text" id="status">Starting Security Challenge...</div>
-                    <div class="ksbh-pow__progress-shell">
-                        <div class="ksbh-pow__progress-bar">
-                            <div class="ksbh-pow__progress-fill" id="loading-progress"></div>
-                        </div>
-                        <div class="ksbh-pow__stats">
-                            <span id="zero-count">0 / {{ difficulty }} zeroes found</span>
-                            <span id="hash-rate">0 H/s</span>
-                        </div>
-                    </div>
-                    <div class="ksbh-stage__frame-badge ksbh-stage__frame-badge--panel">
-                        <span class="ksbh-stage__status-dot"></span>
-                        <span>Difficulty {{ difficulty }}</span>
-                    </div>
-                </div>
+<div class="ksbh-screen" data-difficulty="{{ difficulty }}">
+    <header class="ksbh-bar"><span><b>ksbh</b>/ security check</span><span id="host"></span></header>
+    <main class="ksbh-main">
+        <h1 class="ksbh-title">Checking your browser</h1>
+        <p class="ksbh-text">
+            This site asks your browser to solve a small puzzle to keep bots out.
+            It usually takes a few seconds, and you will be sent on automatically.
+        </p>
+        <noscript>
+            <p class="ksbh-text ksbh-noscript">This check needs JavaScript. Turn it on for this site, then reload the page.</p>
+        </noscript>
+        <div class="ksbh-progress">
+            <div class="ksbh-progress__bar"><div class="ksbh-progress__fill" id="loading-progress"></div></div>
+            <div class="ksbh-progress__stats">
+                <span><span id="status" role="status">starting</span>&nbsp;&nbsp;<span class="ksbh-muted" id="zero-count">0 / {{ difficulty }} zeroes</span></span>
+                <span class="ksbh-muted" id="hash-rate">0 H/s</span>
             </div>
         </div>
-    </section>
+    </main>
 
     <form id="powForm" method="GET" action="{{ url }}">
         <input type="hidden" name="challenge" value="{{ challenge }}">
         <input type="hidden" name="nonce" id="nonce" value="0">
+        <input type="hidden" name="env" id="env" value="">
+        <input type="hidden" name="redirect_to" value="{{ redirect_to }}">
     </form>
-</section>
+</div>
 
 <script>
     (() => {
@@ -55,6 +41,9 @@
       const nonceInput = document.getElementById("nonce");
       const challengeInput = document.querySelector('input[name="challenge"]');
       const form = document.getElementById("powForm");
+
+      const host = document.getElementById("host");
+      if (host) host.textContent = location.hostname;
 
       if (!root || !progressBar || !statusText || !zeroText || !rateText || !nonceInput || !challengeInput || !form) {
         return;
@@ -225,20 +214,26 @@
         if (type === "progress") {
           const progressPercent = Math.min((zeroes / config.difficulty) * 100, 100);
           progressBar.style.width = progressPercent + "%";
-          zeroText.textContent = zeroes + " / " + config.difficulty + " zeroes found";
-          if (hps) rateText.textContent = hps.toLocaleString() + " H/s";
-          statusText.textContent = "Crunching Hashes...";
+          zeroText.textContent = zeroes + " / " + config.difficulty + " zeroes";
+          if (Number.isFinite(hps) && hps > 0) rateText.textContent = hps.toLocaleString() + " H/s";
+          statusText.textContent = "solving";
         } else if (type === "done") {
           progressBar.style.width = "100%";
-          zeroText.textContent = config.difficulty + " / " + config.difficulty + " zeroes found";
-          statusText.textContent = config.difficulty + " zeroes found.";
+          zeroText.textContent = config.difficulty + " / " + config.difficulty + " zeroes";
+          statusText.textContent = "done";
+          const findings = [
+            navigator.webdriver && "webdriver",
+            /HeadlessChrome/.test(navigator.userAgent) && "headless",
+            !(navigator.languages && navigator.languages.length) && "no-languages"
+          ].filter(Boolean);
+          document.getElementById("env").value = findings.join(",") || "ok";
           nonceInput.value = nonce;
 
           setTimeout(() => {
             form.submit();
           }, 600);
         } else if (type === "error") {
-          statusText.textContent = "Challenge worker error. Please refresh.";
+          statusText.textContent = "Something went wrong. Reload the page to try again.";
         }
       };
 

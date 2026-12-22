@@ -1,27 +1,32 @@
 //! Proof-of-work challenge module.
 //!
-//! Issues BLAKE3-based PoW challenges to unknown clients.
-//! Difficulty scales with client reputation score (score/100 extra zeros).
-//! `/pow` endpoint handles verification.
-//! Completion state stored in session for 24 hours.
+//! Gives clients without a pass a proof-of-work challenge. A challenge is tied to the client's
+//! address key and can be solved once. A solution gives the session a pass for 24 hours, which
+//! stops working if the session is used from more than `max_addresses` addresses (default 100).
+//!
+//! With `browser_checks: "true"`, the challenge page also reports signs of an automated browser
+//! and a solution that reports any is refused. The page runs on the client, so this only stops
+//! automation that does not bother to hide.
+//!
+//! The configured `difficulty` goes up by one for each sign of trouble KSBH has counted for the
+//! client, up to `MAX_DIFFICULTY`.
 
-use ksbh_modules_sdk::{export_module, module_definition};
+use ksbh_modules_sdk::{
+    Call, Method, Module, ModuleConfig, ModuleError, ModuleMetadata, Outcome, client, config_value,
+    continue_request, header, module_metadata, redirect, request_call, respond, respond_html,
+    storage,
+};
 
 pub mod templates;
 
 const POW_PATH: &str = "/pow";
 const CHALLENGE_COMPLETE_KEY: &str = "challenge_complete";
-const ONE_DAY: i64 = 86400;
-
-pub fn build_pow_path(internal_path: &str) -> ::std::string::String {
-    let normalized_internal_path = internal_path.trim_end_matches('/');
-
-    if normalized_internal_path.is_empty() {
-        POW_PATH.to_string()
-    } else {
-        format!("{normalized_internal_path}{POW_PATH}")
-    }
-}
+const ONE_DAY_SECONDS: u64 = 86_400;
+const ONE_DAY_MILLIS: u64 = ONE_DAY_SECONDS * 1_000;
+const CHALLENGE_MAX_AGE_SECONDS: u64 = 300;
+/// Each step is 16 times more work. The client's counters never raise the difficulty past this; a higher
+/// configured `difficulty` still applies as configured.
+const MAX_DIFFICULTY: usize = 6;
 
 pub fn verify_pow(challenge: &str, nonce: u64, difficulty: usize) -> bool {
     let mut sha = <sha2::Sha256 as sha2::Digest>::new();
@@ -31,431 +36,247 @@ pub fn verify_pow(challenge: &str, nonce: u64, difficulty: usize) -> bool {
 }
 
 pub fn create_challenge(
-    secret_slice: &[u8; 32],
-    reputation_key: &[u8],
+    secret: &[u8; 32],
     issued_at: u64,
     effective_difficulty: usize,
+    salt: u32,
+    client_id: &str,
 ) -> ::std::string::String {
-    let mut blake_hasher = blake3::Hasher::new_keyed(secret_slice);
-    blake_hasher.update(reputation_key);
+    let mut blake_hasher = blake3::Hasher::new_keyed(secret);
     blake_hasher.update(issued_at.to_string().as_bytes());
+    blake_hasher.update(b".");
     blake_hasher.update(effective_difficulty.to_string().as_bytes());
+    blake_hasher.update(b".");
+    blake_hasher.update(salt.to_string().as_bytes());
+    blake_hasher.update(b".");
+    blake_hasher.update(client_id.as_bytes());
 
     let signature = blake_hasher.finalize();
     format!(
-        "{}.{}.{}",
+        "{}.{}.{}.{}",
         issued_at,
         effective_difficulty,
+        salt,
         signature.to_hex()
     )
 }
 
-pub fn process(
-    _stage: ksbh_modules_sdk::RequestStage,
-    ctx: ksbh_modules_sdk::ModuleContext,
-) -> ksbh_modules_sdk::RequestResult {
-    let secret = ctx.require_config("secret")?;
+/// Reads the signing secret. The first 32 bytes are the key.
+fn secret_key(configuration: &[ModuleConfig]) -> Result<[u8; 32], ModuleError> {
+    let secret = config_value(configuration, "secret")
+        .ok_or_else(|| ModuleError::InvalidConfiguration("secret is required".to_string()))?;
 
-    let secret_slice: &[u8; 32] = secret
+    secret
         .as_bytes()
         .get(..32)
-        .ok_or_else(|| ksbh_modules_sdk::ModuleError::abi("secret must be at least 32 bytes"))?
-        .try_into()
-        .map_err(|_| {
-            ksbh_modules_sdk::ModuleError::abi("secret must be exactly readable as 32 bytes")
-        })?;
-
-    let full_pow_path = {
-        let normalized_internal_path = ctx.internal_path.trim_end_matches('/');
-
-        if normalized_internal_path.is_empty() {
-            POW_PATH.to_string()
-        } else {
-            format!("{normalized_internal_path}{POW_PATH}")
-        }
-    };
-
-    // Challenged submission
-    if ctx.request_info.path == full_pow_path {
-        if ctx.request_info.method != "GET" {
-            return ksbh_modules_sdk::text_response(
-                http::StatusCode::BAD_REQUEST,
-                "Invalid METHOD",
-            );
-        }
-
-        let challenge = ctx
-            .request_info
-            .query_params
-            .get("challenge")
-            .and_then(|v| urlencoding::decode(v).ok())
-            .map(|v| v.into_owned());
-
-        let nonce = ctx
-            .request_info
-            .query_params
-            .get("nonce")
-            .and_then(|v| v.parse::<u64>().ok());
-
-        let challenge = match challenge {
-            Some(challenge) if !challenge.is_empty() => challenge,
-            _ => {
-                return ksbh_modules_sdk::text_response(
-                    http::StatusCode::BAD_REQUEST,
-                    "Invalid Form Data",
-                );
-            }
-        };
-
-        let nonce = match nonce {
-            Some(nonce) => nonce,
-            None => {
-                return ksbh_modules_sdk::text_response(
-                    http::StatusCode::BAD_REQUEST,
-                    "Invalid Form Data",
-                );
-            }
-        };
-
-        let parts: Vec<&str> = challenge.split('.').collect();
-        if parts.len() != 3 {
-            return ksbh_modules_sdk::text_response(
-                http::StatusCode::BAD_REQUEST,
-                "Invalid challenge format",
-            );
-        }
-
-        let iat: u64 = match parts[0].parse() {
-            Ok(v) => v,
-            Err(_) => {
-                return ksbh_modules_sdk::text_response(
-                    http::StatusCode::BAD_REQUEST,
-                    "Invalid timestamp",
-                );
-            }
-        };
-
-        let effective_difficulty: usize = match parts[1].parse() {
-            Ok(v) if v >= 1 => v,
-            _ => {
-                return ksbh_modules_sdk::text_response(
-                    http::StatusCode::BAD_REQUEST,
-                    "Invalid difficulty",
-                );
-            }
-        };
-
-        let expected =
-            create_challenge(secret_slice, ctx.reputation_key, iat, effective_difficulty);
-        if expected != challenge {
-            return ksbh_modules_sdk::text_response(
-                http::StatusCode::BAD_REQUEST,
-                "Invalid signature",
-            );
-        }
-
-        let now = ctx.now().as_secs();
-        if now > iat + 300 {
-            return ksbh_modules_sdk::text_response(
-                http::StatusCode::BAD_REQUEST,
-                "Challenge expired",
-            );
-        }
-
-        if !verify_pow(&challenge, nonce, effective_difficulty) {
-            return ksbh_modules_sdk::text_response(http::StatusCode::BAD_REQUEST, "Invalid proof");
-        }
-
-        ctx.reputation_good_boy()?;
-
-        let challenge_complete = ctx.now().as_secs().to_string();
-        ctx.session_set(
-            CHALLENGE_COMPLETE_KEY,
-            challenge_complete.as_bytes(),
-            Some(ONE_DAY as u64),
-        )?;
-
-        let redirect_to = ctx
-            .request_info
-            .query_params
-            .get("redirect_to")
-            .and_then(|value| urlencoding::decode(value).ok())
-            .map(|value| value.into_owned())
-            .unwrap_or_else(|| "/".to_string());
-
-        let response = http::Response::builder()
-            .status(http::StatusCode::FOUND)
-            .header(http::header::LOCATION, redirect_to)
-            .header(http::header::CONTENT_LENGTH, 0)
-            .body(bytes::Bytes::new())?;
-
-        return Ok(ksbh_modules_sdk::ModuleResult::Stop(Some(response)));
-    }
-
-    if ctx.request_info.method != "GET" || ctx.request_info.is_websocket_handshake {
-        return Ok(ksbh_modules_sdk::ModuleResult::Pass);
-    }
-
-    if let Some(ts) = ctx.session_get_parse::<i64>(CHALLENGE_COMPLETE_KEY)? {
-        let now = ctx.now().as_secs() as i64;
-        if now <= ts + ONE_DAY {
-            return Ok(ksbh_modules_sdk::ModuleResult::Pass);
-        }
-    }
-
-    let base_difficulty = ctx
-        .config
-        .get("difficulty")
-        .and_then(|value| value.parse::<usize>().ok())
-        .map(|value| value.max(1))
-        .unwrap_or(4);
-    let score = ctx.reputation_score()?.unwrap_or(0);
-    let effective_difficulty = base_difficulty + ((score / 100) as usize);
-    let issued_at = ctx.now().as_secs();
-    let challenge = create_challenge(
-        secret_slice,
-        ctx.reputation_key,
-        issued_at,
-        effective_difficulty,
-    );
-
-    let redirect_to = ctx.request_info.uri;
-    let pow_action_url = if let Some(cookie_domain) = ctx.config.get("cookie_domain") {
-        format!(
-            "{}://{}{}?redirect_to={}",
-            ctx.request_info.scheme,
-            cookie_domain,
-            build_pow_path(ctx.internal_path),
-            urlencoding::encode(redirect_to)
-        )
-    } else {
-        format!(
-            "{}?redirect_to={}",
-            full_pow_path,
-            urlencoding::encode(redirect_to)
-        )
-    };
-
-    let html = templates::render_challenge(&challenge, effective_difficulty, &pow_action_url)
-        .map_err(|e| ksbh_modules_sdk::ModuleError::critical(e))?;
-
-    let response = http::Response::builder()
-        .status(http::StatusCode::UNAUTHORIZED)
-        .header(http::header::CONTENT_TYPE, "text/html; charset=utf-8")
-        .header(http::header::CONTENT_LENGTH, html.len())
-        .body(bytes::Bytes::from(html))?;
-
-    Ok(ksbh_modules_sdk::ModuleResult::Stop(Some(response)))
+        .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+        .ok_or_else(|| {
+            ModuleError::InvalidConfiguration("secret must be at least 32 bytes".to_string())
+        })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub struct ProofOfWork;
 
-    // ── build_pow_path ───────────────────────────────────────────────
-
-    #[test]
-    fn pow_path_defaults_to_root_pow() {
-        assert_eq!(build_pow_path(""), "/pow");
+impl Module for ProofOfWork {
+    fn metadata() -> ModuleMetadata {
+        module_metadata! {
+            mod_type: "proof-of-work",
+            events: [BeforeRouting],
+            capabilities: [Storage, Client, Clock, Logging],
+            reads: [Headers, QueryParameters],
+        }
     }
 
-    #[test]
-    fn pow_path_with_internal_path() {
-        assert_eq!(build_pow_path("/_ksbh_internal"), "/_ksbh_internal/pow");
+    fn validate_config(configuration: &[ModuleConfig]) -> Result<(), ModuleError> {
+        secret_key(configuration).map(|_| ())
     }
 
-    #[test]
-    fn pow_path_trims_trailing_slashes() {
-        assert_eq!(build_pow_path("/_internal/"), "/_internal/pow");
-    }
+    fn handle(call: Call) -> Result<Outcome, ModuleError> {
+        let call = request_call(&call);
+        let request = &call.request;
+        let key = secret_key(&call.configuration)?;
+        let is_get = matches!(request.method, Method::Get);
+        let path = request.path_and_query.split('?').next().unwrap_or_default();
+        let query = |name: &str| {
+            request
+                .query_parameters
+                .iter()
+                .find(|parameter| parameter.name == name)
+                .map(|parameter| parameter.value.as_str())
+        };
+        let since_epoch = ::std::time::SystemTime::now()
+            .duration_since(::std::time::UNIX_EPOCH)
+            .map_err(|error| ModuleError::Internal(error.to_string()))?;
+        let now = since_epoch.as_secs();
+        let address = || {
+            client::get(client::Scope::Address).ok_or_else(|| {
+                ModuleError::Internal("no address counters for this client".to_string())
+            })
+        };
 
-    #[test]
-    fn pow_path_no_leading_slash_internal() {
-        assert_eq!(build_pow_path("_internal"), "_internal/pow");
-    }
+        // Challenge submission.
+        if path == POW_PATH {
+            if !is_get {
+                return Ok(respond!(400, text: "Invalid METHOD"));
+            }
 
-    #[test]
-    fn pow_path_single_slash() {
-        assert_eq!(build_pow_path("/"), "/pow");
-    }
+            let challenge = match query("challenge") {
+                Some(challenge) if !challenge.is_empty() => challenge.to_string(),
+                _ => return Ok(respond!(400, text: "Invalid Form Data")),
+            };
 
-    // ── create_challenge ─────────────────────────────────────────────
+            let Some(nonce) = query("nonce").and_then(|value| value.parse::<u64>().ok()) else {
+                return Ok(respond!(400, text: "Invalid Form Data"));
+            };
 
-    #[test]
-    fn challenge_is_deterministic() {
-        let secret = [1u8; 32];
-        let a = create_challenge(&secret, b"key-XY", 1000, 4);
-        let b = create_challenge(&secret, b"key-XY", 1000, 4);
-        assert_eq!(a, b);
-        assert!(!a.is_empty());
-        // Format: iat.difficulty.hex_signature
-        assert_eq!(a.split('.').count(), 3);
-    }
+            let parts: Vec<&str> = challenge.split('.').collect();
+            let [issued_part, difficulty_part, salt_part, signature] = parts.as_slice() else {
+                return Ok(respond!(400, text: "Invalid challenge format"));
+            };
 
-    #[test]
-    fn different_secret_produces_different_challenge() {
-        let s1 = [1u8; 32];
-        let s2 = [2u8; 32];
-        let a = create_challenge(&s1, b"key-XY", 1000, 4);
-        let b = create_challenge(&s2, b"key-XY", 1000, 4);
-        assert_ne!(a, b);
-    }
+            let Ok(issued_at) = issued_part.parse::<u64>() else {
+                return Ok(respond!(400, text: "Invalid timestamp"));
+            };
 
-    #[test]
-    fn different_reputation_key_produces_different_challenge() {
-        let secret = [1u8; 32];
-        let a = create_challenge(&secret, b"key-AA", 1000, 4);
-        let b = create_challenge(&secret, b"key-BB", 1000, 4);
-        assert_ne!(a, b);
-    }
+            let effective_difficulty = match difficulty_part.parse::<usize>() {
+                Ok(value) if value >= 1 => value,
+                _ => return Ok(respond!(400, text: "Invalid difficulty")),
+            };
 
-    #[test]
-    fn different_difficulty_produces_different_challenge() {
-        let secret = [1u8; 32];
-        let a = create_challenge(&secret, b"key-XY", 1000, 4);
-        let b = create_challenge(&secret, b"key-XY", 1000, 5);
-        assert_ne!(a, b);
-    }
+            let Ok(salt) = salt_part.parse::<u32>() else {
+                return Ok(respond!(400, text: "Invalid challenge format"));
+            };
 
-    #[test]
-    fn different_issued_at_produces_different_challenge() {
-        let secret = [1u8; 32];
-        let a = create_challenge(&secret, b"key-XY", 1000, 4);
-        let b = create_challenge(&secret, b"key-XY", 2000, 4);
-        assert_ne!(a, b);
-    }
+            if create_challenge(&key, issued_at, effective_difficulty, salt, &address()?.id)
+                != challenge
+            {
+                return Ok(respond!(400, text: "Invalid signature"));
+            }
 
-    #[test]
-    fn challenge_has_correct_format() {
-        let secret = [42u8; 32];
-        let challenge = create_challenge(&secret, b"test", 1700000, 4);
-        let parts: Vec<&str> = challenge.split('.').collect();
-        assert_eq!(
-            parts.len(),
-            3,
-            "challenge should have 3 dot-separated parts"
+            if now > issued_at + CHALLENGE_MAX_AGE_SECONDS {
+                return Ok(respond!(400, text: "Challenge expired"));
+            }
+
+            if !verify_pow(&challenge, nonce, effective_difficulty) {
+                return Ok(respond!(400, text: "Invalid proof"));
+            }
+
+            if config_value(&call.configuration, "browser_checks") == Some("true")
+                && query("env") != Some("ok")
+            {
+                return Ok(respond!(403, text: "Automated browser detected"));
+            }
+
+            // Kept for as long as the challenge could still pass the age check above.
+            let first_use = storage::shared_insert(
+                &format!("used:{signature}"),
+                &[1],
+                Some((CHALLENGE_MAX_AGE_SECONDS + 1) * 1_000),
+            )
+            .map_err(|error| ModuleError::HostOperationFailed(format!("{error:?}")))?;
+            if !first_use {
+                return Ok(respond!(400, text: "Challenge already used"));
+            }
+
+            storage::session_set(
+                CHALLENGE_COMPLETE_KEY,
+                now.to_string().as_bytes(),
+                Some(ONE_DAY_MILLIS),
+            )
+            .map_err(|error| ModuleError::HostOperationFailed(format!("{error:?}")))?;
+
+            // A path on this site only. Browsers read `//host` and `/\\host` as another site.
+            let target = query("redirect_to")
+                .filter(|value| {
+                    value.starts_with('/')
+                        && !value.starts_with("//")
+                        && !value.contains(|c: char| c == '\\' || c.is_control())
+                })
+                .unwrap_or("/");
+            // The value arrived decoded. A Location header is printable ASCII, so anything else
+            // is encoded again.
+            let mut redirect_to = String::with_capacity(target.len());
+            for byte in target.bytes() {
+                if byte.is_ascii_graphic() {
+                    redirect_to.push(char::from(byte));
+                } else {
+                    redirect_to.push_str(&format!("%{byte:02X}"));
+                }
+            }
+
+            return Ok(redirect(302, &redirect_to));
+        }
+
+        // A CORS preflight never carries cookies, so it cannot have solved anything.
+        if matches!(request.method, Method::Options)
+            && header(request, "access-control-request-method").is_some()
+        {
+            return Ok(continue_request());
+        }
+
+        let completed = storage::session_get(CHALLENGE_COMPLETE_KEY)
+            .map_err(|error| ModuleError::HostOperationFailed(format!("{error:?}")))?;
+        let completed_at = completed
+            .as_deref()
+            .and_then(|value| ::std::str::from_utf8(value).ok())
+            .and_then(|value| value.parse::<u64>().ok());
+        if completed_at.is_some_and(|ts| now <= ts + ONE_DAY_SECONDS) {
+            let max_addresses = config_value(&call.configuration, "max_addresses")
+                .and_then(|value| value.parse::<u32>().ok())
+                .unwrap_or(100);
+            let shared = client::get(client::Scope::Session)
+                .is_some_and(|session| session.distinct_addresses > f64::from(max_addresses));
+            if shared {
+                return Ok(respond!(403, text: "This session is used from too many addresses"));
+            }
+
+            return Ok(continue_request());
+        }
+
+        // The challenge page only makes sense in answer to a page load. Anything else comes from
+        // a page that was already let in, or from a client that skipped it.
+        let websocket = header(request, "upgrade")
+            .is_some_and(|value| value.eq_ignore_ascii_case(b"websocket"));
+        if !is_get || websocket {
+            return Ok(respond!(403, text: "Proof of work required"));
+        }
+
+        let base_difficulty = config_value(&call.configuration, "difficulty")
+            .and_then(|value| value.parse::<usize>().ok())
+            .map(|value| value.max(1))
+            .unwrap_or(4);
+        let address = address()?;
+        let network_requests =
+            client::get(client::Scope::Network).map_or(0.0, |network| network.recent.requests);
+        let signs = [
+            address.history.missing_paths >= 5.0,
+            address.history.client_errors >= 20.0,
+            address.recent.requests >= 100.0,
+            network_requests >= 1000.0,
+        ];
+        let effective_difficulty = base_difficulty
+            .saturating_add(signs.into_iter().filter(|sign| *sign).count())
+            .min(base_difficulty.max(MAX_DIFFICULTY));
+        // The salt makes two challenges issued in the same second different, so one client using
+        // its solution does not use up another's.
+        let challenge = create_challenge(
+            &key,
+            now,
+            effective_difficulty,
+            since_epoch.subsec_nanos(),
+            &address.id,
         );
-        // First part should be the iat (issued_at timestamp)
-        assert_eq!(parts[0], "1700000");
-        // Second part should be the difficulty
-        assert_eq!(parts[1], "4");
-        // Third part should be non-empty hex
-        assert!(!parts[2].is_empty());
-        assert!(parts[2].len() == 64); // blake3 hex output is 64 chars
-    }
 
-    // ── Difficulty calculation (pure logic) ──────────────────────────
+        let html = templates::render_challenge(
+            &challenge,
+            effective_difficulty,
+            POW_PATH,
+            &request.path_and_query,
+        )
+        .map_err(|error| ModuleError::Internal(error.to_string()))?;
 
-    #[test]
-    fn difficulty_scales_with_reputation() {
-        let base = 4usize;
-        let effective = |score: u64| base + ((score / 100) as usize);
-        assert_eq!(effective(0), 4);
-        assert_eq!(effective(50), 4);
-        assert_eq!(effective(99), 4);
-        assert_eq!(effective(100), 5);
-        assert_eq!(effective(200), 6);
-        assert_eq!(effective(1000), 14);
-    }
-
-    #[test]
-    fn difficulty_floor_is_base_difficulty() {
-        let base = 1usize;
-        let effective = |score: u64| base + ((score / 100) as usize);
-        assert_eq!(effective(0), 1);
-        assert_eq!(effective(50), 1);
-    }
-
-    // ── Proof verification logic ─────────────────────────────────────
-
-    #[test]
-    fn proof_verification_finds_valid_nonce() {
-        let challenge = "1000.2.abcdef";
-        let _difficulty: usize = 2;
-
-        // This test just validates the hash computation, not finding a solution
-        let mut sha = <sha2::Sha256 as sha2::Digest>::new();
-        sha2::Digest::update(&mut sha, format!("{}{}", challenge, 0u64));
-        let hash = hex::encode(sha2::Digest::finalize(sha));
-        assert!(!hash.is_empty());
-        assert_eq!(hash.len(), 64);
-    }
-
-    #[test]
-    fn any_hash_has_correct_length() {
-        let mut sha = <sha2::Sha256 as sha2::Digest>::new();
-        sha2::Digest::update(&mut sha, b"some data");
-        let hash = hex::encode(sha2::Digest::finalize(sha));
-        assert_eq!(hash.len(), 64);
-    }
-
-    // ── Challenge format validation (pure logic) ─────────────────────
-
-    #[test]
-    fn valid_challenge_has_three_parts() {
-        let parts: Vec<&str> = "1000.4.abcd1234".split('.').collect();
-        assert_eq!(parts.len(), 3);
-    }
-
-    #[test]
-    fn invalid_challenge_too_few_parts() {
-        let parts: Vec<&str> = "1000.4".split('.').collect();
-        assert_eq!(parts.len(), 2);
-    }
-
-    #[test]
-    fn invalid_challenge_too_many_parts() {
-        let parts: Vec<&str> = "1.2.3.4.5".split('.').collect();
-        assert_eq!(parts.len(), 5);
-    }
-
-    // ── Template rendering ───────────────────────────────────────────
-
-    #[test]
-    fn challenge_template_renders() {
-        let html = templates::render_challenge("1000.4.abc123", 4, "/pow?redirect_to=/")
-            .expect("template render");
-        assert!(
-            html.contains("1000.4.abc123"),
-            "html should contain challenge"
-        );
-        assert!(
-            html.contains("<html") || html.contains("<!DOCTYPE"),
-            "should be HTML"
-        );
-    }
-
-    #[test]
-    fn template_contains_difficulty() {
-        let html = templates::render_challenge("2000.8.xyz789", 8, "/_internal/pow")
-            .expect("template render");
-        // The template should reference the difficulty somewhere
-        assert!(
-            html.contains("2000.8.xyz789"),
-            "html should contain challenge string"
-        );
-    }
-
-    // ── Constants ─────────────────────────────────────────────────────
-
-    #[test]
-    fn pow_path_constant() {
-        assert_eq!(POW_PATH, "/pow");
-    }
-
-    #[test]
-    fn one_day_constant() {
-        assert_eq!(ONE_DAY, 86400);
+        Ok(respond_html(401, &html))
     }
 }
 
-export_module!(
-    process,
-    module_definition!(
-        "proof-of-work",
-        [
-            ksbh_modules_sdk::RequestStage::Request,
-            ksbh_modules_sdk::RequestStage::BeforeRouting
-        ]
-    )
-);
+ksbh_modules_sdk::export_module!(ProofOfWork);

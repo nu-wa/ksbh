@@ -1,0 +1,21 @@
+# Every request is unsolved and gets the challenge page.
+name: proof-of-work
+rate: 1000
+expect: [401]
+provider:
+  certificates: []
+  modules:
+    - name: pow
+      type: proof-of-work
+      weight: 0
+      capabilities: [storage, client, clock, logging]
+      config:
+        difficulty: {literal: "2"}
+        secret: {literal: bench-only-signing-key-0123456789abcdef}
+  ingresses:
+    - name: bench
+      modules: [pow]
+      paths:
+        - path: /
+          type: prefix
+          target: {service: {host: 127.0.0.1, port: UPSTREAM}}

@@ -7,6 +7,10 @@ use serde::Deserialize;
 pub struct ServerConfig {
     pub tcp_options: TCPOptions,
     pub threads: NonZeroUsize,
+    /// Seconds to drain accepted requests during graceful shutdown.
+    pub grace_period_seconds: u64,
+    /// Seconds Pingora allows final runtime teardown after the grace period.
+    pub graceful_shutdown_timeout_seconds: u64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -14,14 +18,16 @@ pub struct ServerConfig {
 pub struct TCPOptions {
     pub fast_open_queue_size: NonZeroUsize,
     pub reuse_port: bool,
-    pub keepalive: bool,
 }
 
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
             tcp_options: TCPOptions::default(),
-            threads: NonZeroUsize::new(4).unwrap(),
+            // Follows the CPUs this process may use, including a container's CPU limit.
+            threads: ::std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN),
+            grace_period_seconds: 25,
+            graceful_shutdown_timeout_seconds: 5,
         }
     }
 }
@@ -29,9 +35,8 @@ impl Default for ServerConfig {
 impl Default for TCPOptions {
     fn default() -> Self {
         Self {
-            fast_open_queue_size: NonZeroUsize::new(12).unwrap(),
+            fast_open_queue_size: NonZeroUsize::MIN.saturating_add(11),
             reuse_port: false,
-            keepalive: true,
         }
     }
 }

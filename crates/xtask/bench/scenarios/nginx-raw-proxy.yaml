@@ -1,0 +1,4 @@
+# The same as raw-proxy through nginx, for comparison.
+name: nginx-raw-proxy
+target: nginx
+rate: 2000

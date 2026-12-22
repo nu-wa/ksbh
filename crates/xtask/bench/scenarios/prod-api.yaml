@@ -1,0 +1,20 @@
+# An API over TLS and HTTP/1.1, many clients, reads and writes.
+name: prod-api
+full: true
+rate: 1500
+tls: bench.test
+script: api.js
+http1: true
+provider:
+  certificates: 
+    - name: bench
+      hosts: [bench.test, sso.test, challenge.test, nobody.test, down.test, broken.test]
+      certificate-chain: {file: CERT}
+      private-key: {file: KEY}
+  modules: []
+  ingresses:
+    - name: bench
+      paths:
+        - path: /
+          type: prefix
+          target: {service: {host: 127.0.0.1, port: UPSTREAM}}

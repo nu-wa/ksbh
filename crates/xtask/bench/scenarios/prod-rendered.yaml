@@ -1,0 +1,40 @@
+# The pages KSBH renders itself: challenge, 404, 502, 503.
+name: prod-rendered
+rate: 500
+tls: challenge.test
+script: rendered.js
+provider:
+  certificates:
+    - name: bench
+      hosts: [bench.test, sso.test, challenge.test, nobody.test, down.test, broken.test]
+      certificate-chain: {file: CERT}
+      private-key: {file: KEY}
+  modules:
+    - name: pow
+      type: proof-of-work
+      weight: 10
+      capabilities: [storage, client, clock, logging]
+      config:
+        difficulty: {literal: "2"}
+        secret: {literal: bench-only-signing-key-0123456789abcdef}
+  ingresses:
+    - name: challenge
+      host: challenge.test
+      modules: [pow]
+      paths:
+        - path: /
+          type: prefix
+          target: {service: {host: 127.0.0.1, port: UPSTREAM}}
+    - name: down
+      host: down.test
+      paths:
+        - path: /
+          type: prefix
+          target: {service: {host: 127.0.0.1, port: 24449}}
+    - name: broken
+      host: broken.test
+      modules: [a-module-that-does-not-exist]
+      paths:
+        - path: /
+          type: prefix
+          target: {service: {host: 127.0.0.1, port: UPSTREAM}}
