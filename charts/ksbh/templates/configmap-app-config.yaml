@@ -1,66 +1,86 @@
-{{- if eq .Values.configProvider.mode "file" }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "ksbh.fullname" . }}-app-config
+  name: {{ include "ksbh.configMapName" . }}
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "ksbh.labels" . | nindent 4 }}
 data:
-  config.yaml: |
-    {{- with .Values.app.redisUrl }}
-    redis_url: {{ . | quote }}
-    {{- end }}
-    {{- with .Values.app.pyroscopeUrl }}
-    pyroscope_url: {{ . | quote }}
-    {{- end }}
-    threads: {{ .Values.app.threads }}
-    {{- with .Values.app.trustedProxies }}
-
-    trusted_proxies:
-    {{- range . }}
-      - {{ . | quote }}
-    {{- end }}
-    {{- end }}
-
-    constants:
-      tcp_fastopen_queue_size: {{ .Values.app.constants.tcpFastopenQueueSize }}
-      cookie_name: {{ .Values.app.constants.cookieName | quote }}
-      cookie_secure: {{ .Values.app.constants.cookieSecure }}
-      proxy_header_name: {{ .Values.app.constants.proxyHeaderName | quote }}
-      proxy_header_value: {{ .Values.app.constants.proxyHeaderValue | quote }}
-
-    ports:
-      app:
-        http: {{ .Values.app.ports.app.http }}
-        https: {{ .Values.app.ports.app.https }}
-      external:
-        http: {{ .Values.app.ports.external.http }}
-        https: {{ .Values.app.ports.external.https }}
-
-    listen_addresses:
-      http: {{ .Values.app.listenAddresses.http | quote }}
-      https: {{ .Values.app.listenAddresses.https | quote }}
-      internal: {{ .Values.app.listenAddresses.internal | quote }}
-      profiling: {{ .Values.app.listenAddresses.profiling | quote }}
-      prometheus: {{ .Values.app.listenAddresses.prometheus | quote }}
-
-    config_paths:
-      config: {{ .Values.app.configPaths.config | quote }}
-      modules: {{ .Values.app.configPaths.modules | quote }}
-      static_content: {{ .Values.app.configPaths.staticContent | quote }}
-
-    url_paths:
-      modules: {{ .Values.app.urlPaths.modules | quote }}
-
-    performance:
-      {{- if ne .Values.app.performance.tcpFastopen nil }}
-      tcp_fastopen: {{ .Values.app.performance.tcpFastopen }}
+  ksbh.yaml: |
+    server:
+      {{- with .Values.app.server.threads }}
+      threads: {{ . }}
       {{- end }}
-      {{- if ne .Values.app.performance.soReuseport nil }}
-      so_reuseport: {{ .Values.app.performance.soReuseport }}
+      grace_period_seconds: {{ .Values.app.server.gracePeriodSeconds }}
+      graceful_shutdown_timeout_seconds: {{ .Values.app.server.gracefulShutdownTimeoutSeconds }}
+      tcp_options:
+        fast_open_queue_size: {{ .Values.app.server.tcpOptions.fastOpenQueueSize }}
+        reuse_port: {{ .Values.app.server.tcpOptions.reusePort }}
+
+    listeners:
+      http: {{ printf "0.0.0.0:%v" .Values.app.listeners.http | quote }}
+      https: {{ printf "0.0.0.0:%v" .Values.app.listeners.https | quote }}
+      metrics: {{ printf "0.0.0.0:%v" .Values.app.listeners.metrics | quote }}
+      {{- with .Values.app.listeners.profiling }}
+      profiling: {{ printf "0.0.0.0:%v" . | quote }}
       {{- end }}
-      {{- if ne .Values.app.performance.tcpKeepalive nil }}
-      tcp_keepalive: {{ .Values.app.performance.tcpKeepalive }}
+
+    provider:
+      {{- if eq .Values.configProvider.mode "file" }}
+      type: file
+      path: /app/config/provider.yaml
+      {{- else }}
+      type: kubernetes
+      ingress_class: "ksbh"
+      {{- with .Values.configProvider.kubernetes.watchNamespace }}
+      watch_namespace: {{ . | quote }}
       {{- end }}
-{{- end }}
+      retry_interval: {{ .Values.configProvider.kubernetes.retryInterval | quote }}
+      {{- end }}
+
+    sessions:
+      ttl_seconds: {{ .Values.app.sessions.ttlSeconds }}
+      cookie:
+        name: {{ .Values.app.sessions.cookie.name | quote }}
+        secure: {{ .Values.app.sessions.cookie.secure }}
+        same_site: {{ .Values.app.sessions.cookie.sameSite | quote }}
+
+    static_files:
+      path: {{ .Values.app.staticFiles.path | quote }}
+
+    modules:
+      callback_path: {{ .Values.app.modules.callbackPath | quote }}
+      modules_directory: {{ .Values.app.modules.modulesDirectory | quote }}
+      database:
+        max_connections: {{ .Values.app.postgresMaxConnections.modules }}
+
+    storage:
+      max_connections: {{ .Values.app.postgresMaxConnections.storage }}
+
+    wasm:
+      allowed_capabilities:
+        {{- toYaml .Values.app.wasm.allowedCapabilities | nindent 8 }}
+
+    proxy:
+      https_redirect: {{ .Values.app.proxy.httpsRedirect | quote }}
+      {{- /* The port clients use: the Service's, or the node port, unless the operator says. */}}
+      {{- $httpsPort := .Values.service.https }}
+      {{- if and (eq .Values.service.type "NodePort") .Values.service.nodePorts.https }}
+      {{- $httpsPort = .Values.service.nodePorts.https }}
+      {{- end }}
+      https_redirect_port: {{ .Values.app.proxy.httpsRedirectPort | default $httpsPort }}
+      compression: {{ .Values.app.proxy.compression | quote }}
+      compression_level: {{ .Values.app.proxy.compressionLevel }}
+      trusted_proxies:
+        {{- toYaml .Values.app.proxy.trustedProxies | nindent 8 }}
+    {{- if .Values.app.pyroscopeUrl }}
+
+    observability:
+      pyroscope:
+        endpoint: {{ .Values.app.pyroscopeUrl | quote }}
+        sample_rate: 100
+    {{- end }}
+  {{- if eq .Values.configProvider.mode "file" }}
+  provider.yaml: |
+    {{- toYaml .Values.configProvider.file | nindent 4 }}
+  {{- end }}
