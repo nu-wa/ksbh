@@ -51,7 +51,7 @@ pub fn run(dry_run: bool) -> anyhow::Result<()> {
             found == DODECA_SHA256,
             "the dodeca archive has hash {found}, not {DODECA_SHA256}"
         );
-        cmd!(shell, "tar -xJf {dir}/dodeca.tar.xz -C {dir} ddc").run()?;
+        cmd!(shell, "tar -xJf {dir}/dodeca.tar.xz -C {dir} ./ddc").run()?;
         shell.set_var("PATH", format!("{dir}:{}", shell.var("PATH")?));
     }
     if cmd!(shell, "helm version --short").quiet().read().is_err() {
