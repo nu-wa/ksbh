@@ -55,7 +55,7 @@ pub async fn static_files() -> anyhow::Result<()> {
         problems.push("a folder was listed on a site with listings off".to_string());
     }
     let listing = get("list.test", "/sub/", "").await?;
-    if !listing.contains("&lt;i&gt;.txt") || listing.contains("<i>") {
+    if !listing.contains("&#60;i&#62;.txt") || listing.contains("<i>") {
         problems.push("a file name was not escaped in a listing".to_string());
     }
     if listing.contains("link.txt") {

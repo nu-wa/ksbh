@@ -2,17 +2,19 @@
 #[template(path = "pages/error.html")]
 struct ErrorTemplate<'a> {
     inline_css: &'a str,
+    city_js: &'a str,
     status_code: &'a str,
     title: &'a str,
     message: &'a str,
-    method: &'a str,
-    path: &'a str,
     host: &'a str,
-    origin_failure: Option<&'static str>,
+    /// The windows of the city go out.
+    is_server_error: bool,
+    /// Shows where the request stopped: browser, ksbh, backend.
+    origin_failed: bool,
+    can_retry: bool,
 }
 
-/// `path` must not include the query string: it can carry tokens, and the page shows it.
-pub fn render_error_page_html(page: &str, method: &str, path: &str, host: &str) -> Option<String> {
+pub fn render_error_page_html(page: &str, host: &str) -> Option<String> {
     let (title, message) = match page {
         "400" => Some((
             "Bad Request",
@@ -56,19 +58,17 @@ pub fn render_error_page_html(page: &str, method: &str, path: &str, host: &str) 
             Some(("Request Failed", "This request could not be completed."))
         }
     }?;
+    let is_server_error = page.starts_with('5');
     askama::Template::render(&ErrorTemplate {
         inline_css: crate::PAGE_CSS,
+        city_js: crate::CITY_JS,
         status_code: page,
         title,
         message,
-        method,
-        path,
         host,
-        origin_failure: match page {
-            "502" => Some("no valid answer"),
-            "504" => Some("timed out"),
-            _ => None,
-        },
+        is_server_error,
+        origin_failed: matches!(page, "502" | "504"),
+        can_retry: is_server_error || page == "429",
     })
     .ok()
 }

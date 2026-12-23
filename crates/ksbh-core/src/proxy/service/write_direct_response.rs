@@ -128,13 +128,8 @@ impl super::ProxyService {
             .host()
             .or_else(|| request.headers.get(http::header::HOST)?.to_str().ok())
             .unwrap_or_default();
-        let body = ksbh_ui::error_pages::render_error_page_html(
-            status.as_str(),
-            request.method.as_str(),
-            request.uri.path(),
-            host,
-        )
-        .map(bytes::Bytes::from);
+        let body = ksbh_ui::error_pages::render_error_page_html(status.as_str(), host)
+            .map(bytes::Bytes::from);
 
         if body.is_some() {
             headers.insert(

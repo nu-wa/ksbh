@@ -97,28 +97,8 @@ impl super::ProxyService {
                 Ok(true)
             }
             StaticResource::Listing { entries } => {
-                let escape = |text: &str| {
-                    text.replace('&', "&amp;")
-                        .replace('<', "&lt;")
-                        .replace('>', "&gt;")
-                        .replace('"', "&quot;")
-                };
-                let title = escape(&raw_path);
-                let mut body = format!(
-                    "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>Index of {title}</title></head>\n<body><h1>Index of {title}</h1>\n<ul>\n"
-                );
-
-                for entry in &entries {
-                    let slash = if entry.is_dir { "/" } else { "" };
-
-                    body.push_str(&format!(
-                        "<li><a href=\"{}{slash}\">{}{slash}</a></li>\n",
-                        urlencoding::encode(&entry.name),
-                        escape(&entry.name)
-                    ));
-                }
-
-                body.push_str("</ul>\n</body></html>\n");
+                let body = ksbh_ui::listing::render_listing_html(&host, &raw_path, &entries)
+                    .map_err(|e| ProxyError::InternalError(e.to_string()))?;
 
                 let mut headers = http::HeaderMap::new();
 

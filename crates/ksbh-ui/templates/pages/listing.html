@@ -1,0 +1,19 @@
+{% extends "layouts/minimal.html" %}
+
+{% block title %}Index of {{ path }}{% endblock %}
+{% block host %}{{ host }}{% endblock %}
+
+{% block body %}
+<main class="ksbh-city-text">
+    <h1 class="ksbh-title ksbh-list-title">{{ path }}</h1>
+    <ul class="ksbh-list">
+        {% if path != "/" %}
+        <li><a href="../"><svg class="ksbh-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>Up one folder</a></li>
+        {% endif %}
+        {% for entry in entries %}
+        <li><a href="{{ entry.href }}"><svg class="ksbh-icon" aria-hidden="true" viewBox="0 0 24 24">{% if entry.is_dir %}<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>{% else %}<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7ZM14 2v4a2 2 0 0 0 2 2h4"/>{% endif %}</svg>{{ entry.name }}{% if entry.is_dir %}/{% endif %}</a></li>
+        {% endfor %}
+    </ul>
+    {% if entries.is_empty() %}<p class="ksbh-text">This folder is empty.</p>{% endif %}
+</main>
+{% endblock %}

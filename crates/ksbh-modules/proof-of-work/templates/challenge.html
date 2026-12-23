@@ -1,57 +1,57 @@
 {% extends "layouts/minimal.html" %}
 
-{% block title %}Security Check - ksbh{% endblock %}
+{% block title %}Checking your browser{% endblock %}
 
 {% block body %}
-<div class="ksbh-screen" data-difficulty="{{ difficulty }}">
-    <header class="ksbh-bar"><span><b>ksbh</b>/ security check</span><span id="host"></span></header>
-    <main class="ksbh-main">
-        <h1 class="ksbh-title">Checking your browser</h1>
-        <p class="ksbh-text">
+<main class="ksbh-main">
+    <canvas class="ksbh-city" aria-hidden="true"></canvas>
+    <div class="ksbh-city-text" role="status">
+        <h1 class="ksbh-title ksbh-swap" id="title">Checking your browser</h1>
+        <p class="ksbh-text ksbh-swap" id="text">
             This site asks your browser to solve a small puzzle to keep bots out.
             It usually takes a few seconds, and you will be sent on automatically.
         </p>
         <noscript>
-            <p class="ksbh-text ksbh-noscript">This check needs JavaScript. Turn it on for this site, then reload the page.</p>
+            <p class="ksbh-text"><b>This check needs JavaScript. Turn it on for this site, then reload the page.</b></p>
         </noscript>
-        <div class="ksbh-progress">
-            <div class="ksbh-progress__bar"><div class="ksbh-progress__fill" id="loading-progress"></div></div>
-            <div class="ksbh-progress__stats">
-                <span><span id="status" role="status">starting</span>&nbsp;&nbsp;<span class="ksbh-muted" id="zero-count">0 / {{ difficulty }} zeroes</span></span>
-                <span class="ksbh-muted" id="hash-rate">0 H/s</span>
-            </div>
-        </div>
-    </main>
+        <div class="ksbh-progress"><div id="loading-progress"></div></div>
+    </div>
+</main>
 
-    <form id="powForm" method="GET" action="{{ url }}">
-        <input type="hidden" name="challenge" value="{{ challenge }}">
-        <input type="hidden" name="nonce" id="nonce" value="0">
-        <input type="hidden" name="env" id="env" value="">
-        <input type="hidden" name="redirect_to" value="{{ redirect_to }}">
-    </form>
-</div>
+<form id="powForm" method="GET" action="{{ url }}" data-difficulty="{{ difficulty }}">
+    <input type="hidden" name="challenge" value="{{ challenge }}">
+    <input type="hidden" name="nonce" id="nonce" value="0">
+    <input type="hidden" name="env" id="env" value="">
+    <input type="hidden" name="redirect_to" value="{{ redirect_to }}">
+</form>
 
+<script>{{ city_js|safe }}</script>
 <script>
     (() => {
-      const root = document.querySelector(".ksbh-screen");
-      const progressBar = document.getElementById("loading-progress");
-      const statusText = document.getElementById("status");
-      const zeroText = document.getElementById("zero-count");
-      const rateText = document.getElementById("hash-rate");
-      const nonceInput = document.getElementById("nonce");
-      const challengeInput = document.querySelector('input[name="challenge"]');
       const form = document.getElementById("powForm");
+      const progressBar = document.getElementById("loading-progress");
+      const title = document.getElementById("title");
+      const text = document.getElementById("text");
+      document.getElementById("host").textContent = location.hostname;
 
-      const host = document.getElementById("host");
-      if (host) host.textContent = location.hostname;
-
-      if (!root || !progressBar || !statusText || !zeroText || !rateText || !nonceInput || !challengeInput || !form) {
-        return;
-      }
+      // Both lines fade out, change and fade back in.
+      const say = (newTitle, newText) => {
+        for (const line of [title, text]) {
+          // Shorter text must not move the bar.
+          line.style.minHeight = line.offsetHeight + "px";
+          line.classList.add("is-out");
+        }
+        setTimeout(() => {
+          title.textContent = newTitle;
+          text.textContent = newText;
+          title.classList.remove("is-out");
+          text.classList.remove("is-out");
+        }, 220);
+      };
 
       const config = {
-        challenge: challengeInput.value,
-        difficulty: parseInt(root.dataset.difficulty || "", 10) || 4
+        challenge: form.elements.challenge.value,
+        difficulty: parseInt(form.dataset.difficulty, 10) || 4
       };
 
       const workerCode = `
@@ -159,45 +159,24 @@
 
         self.onmessage = async function(e) {
           const { challenge, difficulty } = e.data;
-          let maxZeroes = 0;
           let nonce = 0;
           let lastReport = performance.now();
-          let hashesSinceReport = 0;
 
           try {
             while (true) {
               const hash = await hashChallenge(challenge + nonce);
-              let currentZeroes = 0;
-              for (let i = 0; i < hash.length; i++) {
-                if (hash[i] === "0") {
-                  currentZeroes += 1;
-                } else {
-                  break;
-                }
-              }
-
-              hashesSinceReport++;
-
-              const now = performance.now();
-              if (currentZeroes > maxZeroes || now - lastReport > 800) {
-                if (currentZeroes > maxZeroes) maxZeroes = currentZeroes;
-                const hps = Math.floor((hashesSinceReport / (now - lastReport)) * 1000);
-
-                self.postMessage({
-                  type: "progress",
-                  zeroes: Math.min(maxZeroes, difficulty),
-                  hps: hps
-                });
-
-                lastReport = now;
-                hashesSinceReport = 0;
-              }
-
-              if (currentZeroes >= difficulty) {
-                self.postMessage({ type: "done", nonce, zeroes: currentZeroes });
+              if (hash.startsWith("0".repeat(difficulty))) {
+                self.postMessage({ type: "done", nonce });
                 break;
               }
               nonce++;
+
+              const now = performance.now();
+              if (now - lastReport > 200) {
+                // How likely it was to be done by now. Finding a nonce is luck, so nothing better is known.
+                self.postMessage({ type: "progress", progress: 1 - Math.exp(-nonce / 16 ** difficulty) });
+                lastReport = now;
+              }
             }
           } catch (err) {
             self.postMessage({ type: "error", message: err.message });
@@ -209,31 +188,27 @@
       const worker = new Worker(workerUrl);
 
       worker.onmessage = function(e) {
-        const { type, zeroes, hps, nonce } = e.data;
+        const { type, progress, nonce } = e.data;
 
         if (type === "progress") {
-          const progressPercent = Math.min((zeroes / config.difficulty) * 100, 100);
-          progressBar.style.width = progressPercent + "%";
-          zeroText.textContent = zeroes + " / " + config.difficulty + " zeroes";
-          if (Number.isFinite(hps) && hps > 0) rateText.textContent = hps.toLocaleString() + " H/s";
-          statusText.textContent = "solving";
+          progressBar.style.width = progress * 100 + "%";
         } else if (type === "done") {
           progressBar.style.width = "100%";
-          zeroText.textContent = config.difficulty + " / " + config.difficulty + " zeroes";
-          statusText.textContent = "done";
+          say("You\u2019re through", "Taking you to your page\u2026");
+          document.dispatchEvent(new Event("ksbh:done"));
+
           const findings = [
             navigator.webdriver && "webdriver",
             /HeadlessChrome/.test(navigator.userAgent) && "headless",
             !(navigator.languages && navigator.languages.length) && "no-languages"
           ].filter(Boolean);
-          document.getElementById("env").value = findings.join(",") || "ok";
-          nonceInput.value = nonce;
+          form.elements.env.value = findings.join(",") || "ok";
+          form.elements.nonce.value = nonce;
 
-          setTimeout(() => {
-            form.submit();
-          }, 600);
+          // The sunrise keeps going until the next page arrives.
+          setTimeout(() => form.submit(), 1000);
         } else if (type === "error") {
-          statusText.textContent = "Something went wrong. Reload the page to try again.";
+          say("The check failed", "Reload the page to try again.");
         }
       };
 

@@ -20,13 +20,8 @@ pub(super) enum StaticResource {
     },
     RedirectToSlash,
     Listing {
-        entries: Vec<ListingEntry>,
+        entries: Vec<ksbh_ui::listing::ListingEntry>,
     },
-}
-
-pub(super) struct ListingEntry {
-    pub(super) name: String,
-    pub(super) is_dir: bool,
 }
 
 impl super::ProxyService {
@@ -116,9 +111,13 @@ impl super::ProxyService {
                             continue;
                         }
 
-                        entries.push(ListingEntry {
+                        let is_dir = file_type.is_dir();
+                        let slash = if is_dir { "/" } else { "" };
+
+                        entries.push(ksbh_ui::listing::ListingEntry {
+                            href: format!("{}{slash}", urlencoding::encode(&name)),
                             name,
-                            is_dir: file_type.is_dir(),
+                            is_dir,
                         });
                     }
 
