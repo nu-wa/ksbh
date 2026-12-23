@@ -9,7 +9,6 @@ bytes = "1"
 h2 = "0.4"
 http = "1"
 anyhow = { workspace = true }
-ksbh-core = { workspace = true }
 
 xshell = "0.2.7"
 serde_yaml_bw = "2.4.1"
@@ -27,9 +26,6 @@ version = "4.0.5"
 
 [dependencies.facet]
 version = "0.46.5"
-
-[dependencies.kube]
-workspace = true
 
 [lints]
 workspace = true
