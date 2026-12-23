@@ -57,8 +57,11 @@ run = "cargo audit"
 
 [tasks.drill]
 description = "Run the failure drills; optionally only the ones whose name contains this"
-usage = 'arg "[name]" help="Part of a drill name; all when omitted"'
-run = "cargo xtask drill ${usage_name:-}"
+usage = '''
+arg "[name]" help="Part of a drill name; all when omitted"
+flag "--group <group>" help="Only the drills that can run together, or the ones that must run alone"
+'''
+run = "cargo xtask drill ${usage_name:-} ${usage_group:+--group $usage_group}"
 
 [tasks.lab]
 description = "Real applications behind ksbh in a local cluster: up, test or down"

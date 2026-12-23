@@ -97,6 +97,9 @@ pub enum Command {
         /// Only run drills whose name contains this
         #[facet(args::positional)]
         name: Option<String>,
+        /// Only run the drills that can run `together`, or the ones that must run `alone`
+        #[facet(args::named)]
+        group: Option<String>,
     },
     /// Run load benchmarks; optionally only the scenario with this name
     Bench {
@@ -135,7 +138,7 @@ fn main() -> anyhow::Result<()> {
             let started = ::std::time::Instant::now();
             xshell::cmd!(shell, "cargo nextest run --workspace").run()?;
             e2e::run("binary")?;
-            drill::run(None)?;
+            drill::run(None, None)?;
             println!("all checks passed in {}s", started.elapsed().as_secs());
             Ok(())
         }
@@ -152,7 +155,7 @@ fn main() -> anyhow::Result<()> {
         Command::Release { version } => release::run(&version),
         Command::HelmRepo => helm_repo::run(&xshell::Shell::new()?, true),
         Command::Publish { dry_run } => publish::run(dry_run),
-        Command::Drill { name } => drill::run(name.as_deref()),
+        Command::Drill { name, group } => drill::run(name.as_deref(), group.as_deref()),
         Command::Bench {
             scenario,
             binary,
