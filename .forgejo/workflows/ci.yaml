@@ -31,8 +31,8 @@ env:
 
 jobs:
   check:
-    # The runner is self-hosted, so code from a fork must not run on it. `build` and `e2e-kind` have
-    # the same condition, and every other job needs one of these three, so it is skipped with them.
+    # The runner is self-hosted, so code from a fork must not run on it. `build` has the same
+    # condition, and every other job needs one of these two, so it is skipped with them.
     if: ${{ forge.event_name != 'pull_request' || forge.event.pull_request.head.repo.full_name == forge.repository }}
     runs-on: cocaine
     timeout-minutes: 45
@@ -77,7 +77,8 @@ jobs:
       - name: Known vulnerabilities in dependencies
         run: mise run audit
 
-  # The lanes below test this one release build, so it is compiled and linked once.
+  # Every lane below tests this one image, or the binary copied out of it, so KSBH is compiled once.
+  # The image stays on the runner's Docker host, where `e2e-kind` finds it.
   build:
     if: ${{ forge.event_name != 'pull_request' || forge.event.pull_request.head.repo.full_name == forge.repository }}
     runs-on: cocaine
@@ -90,27 +91,19 @@ jobs:
     steps:
       - uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      # Every tool the job needs comes from mise.toml.
-      - uses: https://github.com/jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          # The default token belongs to Forgejo, and GitHub would refuse it.
-          github_token: ""
+      - name: Build the release image
+        run: docker build --file docker/build/release.Dockerfile --tag "ksbh:ci-${{ forge.run_id }}" .
 
-      - uses: https://data.forgejo.org/actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-registry-
-
-      - name: Build the release binary
-        run: mise exec -- cargo build --release -p ksbh
+      - name: Copy the binary out of the image
+        run: |
+          container=$(docker create "ksbh:ci-${{ forge.run_id }}")
+          docker cp "$container:/app/ksbh" ksbh
+          docker rm "$container"
 
       - uses: https://data.forgejo.org/actions/upload-artifact@c24449f33cd45d4826c6702db7e49f7cdb9b551d # v3.2.1-node20
         with:
           name: ksbh
-          path: target/release/ksbh
+          path: ksbh
           if-no-files-found: error
           retention-days: 1
 
@@ -158,7 +151,7 @@ jobs:
         run: tail -n 200 target/e2e/ksbh.log || true
 
   e2e-kind:
-    if: ${{ forge.event_name != 'pull_request' || forge.event.pull_request.head.repo.full_name == forge.repository }}
+    needs: build
     runs-on: cocaine
     timeout-minutes: 60
     container:
@@ -185,6 +178,14 @@ jobs:
 
       - name: End-to-end tests against the Helm chart
         run: mise run e2e:kind
+        env:
+          KSBH_IMAGE: ksbh:ci-${{ forge.run_id }}
+
+      # Kept after a failure, so that this job can be run again on its own.
+      - name: Delete the image
+        run: docker image rm "$KSBH_IMAGE"
+        env:
+          KSBH_IMAGE: ksbh:ci-${{ forge.run_id }}
 
       - name: KSBH log
         if: ${{ failure() }}

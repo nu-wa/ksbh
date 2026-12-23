@@ -75,11 +75,16 @@ pub fn run(storage: Storage) -> anyhow::Result<()> {
         }
         cmd!(shell, "kind export kubeconfig --internal --name {CLUSTER}").run()?;
     }
-    cmd!(
-        shell,
-        "docker build -f docker/build/release.Dockerfile -t {IMAGE} ."
-    )
-    .run()?;
+    // CI builds the image once, for this lane and for the ones that run its binary.
+    if let Some(image) = ::std::env::var_os("KSBH_IMAGE") {
+        cmd!(shell, "docker tag {image} {IMAGE}").run()?;
+    } else {
+        cmd!(
+            shell,
+            "docker build -f docker/build/release.Dockerfile -t {IMAGE} ."
+        )
+        .run()?;
+    }
     cmd!(shell, "kind load docker-image {IMAGE} --name {CLUSTER}").run()?;
 
     let mut cluster = Cluster::new(shell, kubeconfig);
