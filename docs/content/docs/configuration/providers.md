@@ -94,6 +94,7 @@ When something is wrong:
 ## Kubernetes
 
 ```yaml
+# ksbh.yaml
 provider:
   type: kubernetes
   ingress_class: ksbh

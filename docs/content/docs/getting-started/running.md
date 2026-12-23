@@ -1,6 +1,8 @@
 +++
 title = "Running"
 weight = 40
+[extra]
+description = "Config file, ports and logs"
 +++
 
 # Running KSBH

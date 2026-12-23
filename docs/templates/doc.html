@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block body %}
+{# page.html and section.html set: here (path of the open section), current (path of the page), toc #}
+{% block vars %}{% endblock vars %}
+{% set menu = data.docs_sidebar %}
+<div class="ksbh-docs">
+    <input type="checkbox" id="ksbh-menu-toggle" class="ksbh-menu-toggle" />
+    <label for="ksbh-menu-toggle" class="ksbh-menu-button">All docs</label>
+    <nav class="ksbh-menu" aria-label="Docs">
+        {% for item in menu %}
+        {% set doc_section = get_section(path=item.path) %}
+        <a href="{{ doc_section.permalink }}" class="ksbh-menu__section {% if doc_section.path == here %}is-open{% endif %}"{% if doc_section.path == current %} aria-current="page"{% endif %}><img src="/icons/{{ doc_section.extra.icon }}.svg" alt="" />{{ doc_section.title }}</a>
+        {% if doc_section.path == here %}
+        <ul class="ksbh-menu__pages">
+            {% for entry in item.pages %}
+            {% for child in doc_section.pages %}
+            {% if child.path == entry.path %}
+            <li><a href="{{ child.permalink }}"{% if child.path == current %} aria-current="page"{% endif %}>{{ child.title }}</a></li>
+            {% endif %}
+            {% endfor %}
+            {% endfor %}
+        </ul>
+        {% endif %}
+        {% endfor %}
+    </nav>
+
+    <main class="ksbh-page">
+        {% block content %}{% endblock content %}
+        <footer class="ksbh-footer">
+            <p>AI was used to build KSBH, including these docs.</p>
+            <nav aria-label="Project"><a href="https://github.com/nu-wa/ksbh">GitHub</a><a href="https://codeberg.org/kekra/ksbh">Codeberg</a></nav>
+        </footer>
+    </main>
+
+    <nav class="ksbh-toc" aria-label="On this page">
+        {% for item in toc %}
+        {% if item.children %}
+        <p>On this page</p>
+        <ul>
+            {% for child in item.children %}
+            <li><a href="{{ child.permalink }}">{{ child.title }}</a></li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+        {% endfor %}
+    </nav>
+</div>
+<script src="/js/toc.js" defer></script>
+{% endblock body %}

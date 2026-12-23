@@ -1,8 +1,9 @@
 +++
-title = "OIDC Authentication Module"
+title = "OIDC sign-in"
 weight = 70
 [extra]
 description = "Require sign-in with OpenID Connect"
+icon = "key"
 +++
 
 # OIDC Authentication Module
@@ -42,6 +43,7 @@ https://<host>/_ksbh/modules/<module-name>/callback
 ## File provider
 
 ```yaml
+# provider.yaml
 modules:
   - name: sso
     type: oidc
@@ -59,6 +61,7 @@ modules:
 ## Kubernetes
 
 ```yaml
+# oidc.yaml
 apiVersion: v1
 kind: Secret
 metadata:

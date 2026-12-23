@@ -1,6 +1,8 @@
 +++
 title = "Quick Start"
 weight = 10
+[extra]
+description = "Get KSBH running"
 +++
 
 # Quick Start
@@ -21,9 +23,10 @@ cp target/wasm32-wasip2/release/robots_txt.wasm modules/
 
 ## 2. Configure
 
-`ksbh.yaml`, the settings:
+The settings:
 
 ```yaml
+# ksbh.yaml
 provider:
   type: file
   path: provider.yaml
@@ -35,9 +38,10 @@ proxy:
   https_redirect: off   # this guide uses plain HTTP, and KSBH redirects it to HTTPS by default
 ```
 
-`provider.yaml`, the routes and modules. KSBH reloads it when it changes:
+The routes and modules. KSBH reloads it when it changes:
 
 ```yaml
+# provider.yaml
 modules:
   - name: robots
     type: robots-dot-txt

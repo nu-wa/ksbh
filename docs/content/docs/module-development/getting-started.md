@@ -17,6 +17,7 @@ rustup target add wasm32-wasip2
 ## 1. Create the crate
 
 ```toml
+# Cargo.toml
 [package]
 name = "block-curl"
 version = "0.1.0"
@@ -32,6 +33,7 @@ ksbh-modules-sdk = { path = "../ksbh/crates/ksbh-modules-sdk" }
 ## 2. Write the module
 
 ```rust
+// src/lib.rs
 use ksbh_modules_sdk::{
     Call, Module, ModuleConfig, ModuleError, ModuleMetadata, Outcome, continue_request, header,
     module_metadata, request_call, respond,
@@ -79,6 +81,7 @@ Copy `target/wasm32-wasip2/release/block_curl.wasm` into `modules.modules_direct
 ## 4. Configure an instance
 
 ```yaml
+# provider.yaml
 modules:
   - name: no-curl
     type: block-curl

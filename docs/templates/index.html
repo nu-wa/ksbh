@@ -1,193 +1,59 @@
 {% extends "base.html" %}
 {% block title %}ksbh - Reverse Proxy{% endblock title %}
 {% block body_class %}ksbh-body--home{% endblock body_class %}
-{% block main_class %}ksbh-main__content ksbh-main__content--index{% endblock main_class %}
 {% block body %}
-{% set home = get_section(path="_index.md") %}
-<section class="ksbh-home">
-    <section class="ksbh-home__hero">
-        <div class="ksbh-home__hero-copy">
-            <div class="ksbh-home__eyebrow-row">
-                <div class="ksbh-home__eyebrow">Personal Learning Project</div>
-                <div class="ksbh-home__rule"></div>
-            </div>
-            <h1 class="ksbh-home__title">{{ home.title }}</h1>
-            <p class="ksbh-home__summary ksbh-home__summary--note">
-                A reverse proxy written in Rust, with modules you can write yourself.
-                I built it to learn how one works.
-            </p>
-            <div class="ksbh-home__actions">
-                <a href="/docs/getting-started/quick-start" class="ksbh-button ksbh-button--primary">Get Started</a>
-                <a href="/docs" class="ksbh-button">Browse Docs</a>
-            </div>
-        </div>
-
-    </section>
-
-    <section class="ksbh-home__section ksbh-home__section--rationale">
-        <div class="ksbh-home__section-copyblock">
-            <div class="ksbh-home__section-index">01 // Rationale</div>
-            <h2 class="ksbh-home__section-title">Why This Exists.</h2>
-            <p class="ksbh-home__section-copy">
-                I wanted to learn how a reverse proxy works by building one:
-                routing, modules and configuration.
-            </p>
-        </div>
-
-        <div class="ksbh-home__stack">
-            <article class="ksbh-home__stack-card">
-                <span class="ksbh-home__stack-index">01</span>
-                <div>
-                    <h3>See Inside</h3>
-                    <p>Every part of the proxy is code you can read.</p>
-                </div>
-            </article>
-            <article class="ksbh-home__stack-card">
-                <span class="ksbh-home__stack-index">02</span>
-                <div>
-                    <h3>Modules</h3>
-                    <p>Run a module on every request, or only on some routes.</p>
-                </div>
-            </article>
-            <article class="ksbh-home__stack-card">
-                <span class="ksbh-home__stack-index">03</span>
-                <div>
-                    <h3>Rust</h3>
-                    <p>Written in Rust on top of Pingora.</p>
-                </div>
-            </article>
-            <article class="ksbh-home__stack-card">
-                <span class="ksbh-home__stack-index">04</span>
-                <div>
-                    <h3>Two Ways to Configure</h3>
-                    <p>A YAML file, or Kubernetes resources.</p>
-                </div>
-            </article>
-        </div>
-    </section>
-
-    <section class="ksbh-home__section ksbh-home__section--flow">
-        <div class="ksbh-home__section-heading">
-            <div class="ksbh-home__section-index">02 // Flow</div>
-            <h2 class="ksbh-home__section-banner">Request Flow</h2>
-        </div>
-
-        <div class="ksbh-home__flow">
-            <div class="ksbh-home__flow-step ksbh-home__flow-step--arrow">
-                <span class="ksbh-home__flow-step-no">01</span>
-                <span class="ksbh-home__flow-step-label">Request</span>
-            </div>
-            <div class="ksbh-home__flow-step ksbh-home__flow-step--arrow">
-                <span class="ksbh-home__flow-step-no">02</span>
-                <span class="ksbh-home__flow-step-label">Route Match</span>
-            </div>
-            <div class="ksbh-home__flow-step ksbh-home__flow-step--arrow">
-                <span class="ksbh-home__flow-step-no">03</span>
-                <span class="ksbh-home__flow-step-label">Global Modules</span>
-            </div>
-            <div class="ksbh-home__flow-step ksbh-home__flow-step--arrow">
-                <span class="ksbh-home__flow-step-no">04</span>
-                <span class="ksbh-home__flow-step-label">Ingress Modules</span>
-            </div>
-            <div class="ksbh-home__flow-step ksbh-home__flow-step--inverse">
-                <span class="ksbh-home__flow-step-no">05</span>
-                <span class="ksbh-home__flow-step-label">Backend</span>
-            </div>
-        </div>
-    </section>
-
-    <section class="ksbh-home__section ksbh-home__section--core">
-        <div class="ksbh-home__section-heading">
-            <div class="ksbh-home__section-index">03 // Parts</div>
-            <h2 class="ksbh-home__section-banner">The Parts</h2>
-        </div>
-
-        <div class="ksbh-home__core-grid">
-            <article class="ksbh-home__core-card">
-                <h3>Runtime</h3>
-                <p>
-                    Finds the route, runs the modules and sends the request
-                    to your backend.
-                </p>
-            </article>
-            <article class="ksbh-home__core-card">
-                <h3>Modules</h3>
-                <ul>
-                    <li>robots.txt</li>
-                    <li>oidc</li>
-                    <li>proof of work</li>
-                    <li>rate limit</li>
-                    <li>scanner</li>
-                    <li>ip filter</li>
-                    <li>ban list</li>
-                </ul>
-            </article>
-            <article class="ksbh-home__core-card">
-                <h3>Config Providers</h3>
-                <p>
-                    A YAML file or Kubernetes. Both give the same routes
-                    and modules.
-                </p>
-            </article>
-        </div>
-    </section>
-
-    <section class="ksbh-home__section ksbh-home__section--docs">
-        <div class="ksbh-home__section-heading">
-            <div class="ksbh-home__section-index">04 // Docs</div>
-            <h2 class="ksbh-home__section-banner">Documentation</h2>
-        </div>
-
-        <div class="ksbh-home__docs-grid">
-            <a href="/docs/getting-started/" class="ksbh-home__docs-link">
-                <span>Getting Started</span>
-                <span class="ksbh-home__docs-arrow">+</span>
-            </a>
-            <a href="/docs/modules/" class="ksbh-home__docs-link">
-                <span>Modules</span>
-                <span class="ksbh-home__docs-arrow">+</span>
-            </a>
-            <a href="/docs/configuration/" class="ksbh-home__docs-link">
-                <span>Configuration</span>
-                <span class="ksbh-home__docs-arrow">+</span>
-            </a>
-            <a href="/docs/module-development/" class="ksbh-home__docs-link">
-                <span>Developer Guide</span>
-                <span class="ksbh-home__docs-arrow">+</span>
-            </a>
-        </div>
-    </section>
-
-    <section class="ksbh-home__section ksbh-home__section--cta">
-        <div class="ksbh-home__cta-copy">
-            <h2 class="ksbh-home__cta-title">Start Here.</h2>
-            <p class="ksbh-home__cta-text">Read the docs and try it on your machine.</p>
-        </div>
-        <div class="ksbh-home__cta-actions">
-            <a href="https://github.com/nu-wa/ksbh" target="_blank" class="ksbh-button ksbh-button--primary">GitHub Repo</a>
-            <a href="https://codeberg.org/kekra/ksbh" target="_blank" class="ksbh-button">Codeberg</a>
-        </div>
-    </section>
-
-    <section class="ksbh-home__landing-footer">
-        <div class="ksbh-home__landing-footer-brand">
-            <span class="ksbh-home__landing-footer-wordmark">ksbh</span>
-            <p>
-                Built to learn how a reverse proxy works.
-            </p>
-        </div>
-        <div class="ksbh-home__landing-footer-links">
+{% set modules = get_section(path="docs/modules/_index.md") %}
+<main>
+    <section class="ksbh-hero">
+        <canvas class="ksbh-city" aria-hidden="true"></canvas>
+        <div class="ksbh-city-text">
+            <h1>KSBH</h1>
+            <p>A reverse proxy and Kubernetes Ingress controller written in Rust, with modules you can write yourself.</p>
             <div>
-                <span class="ksbh-home__landing-footer-label">Docs</span>
-                <a href="/docs/getting-started/">Getting Started</a>
-                <a href="/docs/modules/">Modules</a>
-            </div>
-            <div>
-                <span class="ksbh-home__landing-footer-label">Project</span>
-                <a href="https://github.com/nu-wa/ksbh" target="_blank">GitHub</a>
-                <a href="https://codeberg.org/kekra/ksbh" target="_blank">Codeberg</a>
+                <a href="/docs/getting-started/quick-start" class="ksbh-button ksbh-button--primary">Get started</a>
+                <a href="/docs" class="ksbh-button">Read the docs</a>
             </div>
         </div>
     </section>
-</section>
+
+    <div class="ksbh-home">
+        <section>
+            <h2>Modules decide what gets through</h2>
+            <p class="ksbh-home__lead">They are WebAssembly programs that run on each request. Turn one on for every request or only for some routes. These come with KSBH, and you can add your own.</p>
+            <div class="ksbh-links">
+                {% for module in modules.pages %}
+                {% if module.path != "/docs/modules/configuration" %}
+                <a href="{{ module.permalink }}"><img src="/icons/{{ module.extra.icon }}.svg" alt="" /><b>{{ module.title }}</b><span>{{ module.extra.description }}</span></a>
+                {% endif %}
+                {% endfor %}
+            </div>
+            <a class="ksbh-home__more" href="/docs/module-development">Write your own module</a>
+        </section>
+
+        <section class="ksbh-home__two">
+            <div>
+                <h2>Configure it with a file or Kubernetes</h2>
+                <p class="ksbh-home__lead">A YAML file and Kubernetes resources give the same routes and modules. This one asks browsers to solve a puzzle before they reach an app.</p>
+                <a class="ksbh-home__more" href="/docs/configuration">Read the configuration guide</a>
+            </div>
+            {{ get_section(path="_index.md").content | safe }}
+        </section>
+
+        <section>
+            <h2>What happens to a request</h2>
+            <ol class="ksbh-home__steps">
+                <li><b>Route</b>KSBH finds the route from the host and path.</li>
+                <li><b>Global modules</b>Modules set for every request run first.</li>
+                <li><b>Route modules</b>Then the ones chosen for this route.</li>
+                <li><b>Your app</b>If no module answered, the request goes to your app.</li>
+            </ol>
+        </section>
+
+        <footer class="ksbh-footer">
+            <p>AI was used to build KSBH, including these docs.</p>
+            <nav aria-label="Project"><a href="https://github.com/nu-wa/ksbh">GitHub</a><a href="https://codeberg.org/kekra/ksbh">Codeberg</a></nav>
+        </footer>
+    </div>
+</main>
+<script src="/js/city.js" defer></script>
 {% endblock body %}

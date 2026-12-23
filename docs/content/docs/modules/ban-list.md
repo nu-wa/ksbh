@@ -1,8 +1,9 @@
 +++
-title = "Ban List Module"
+title = "Ban List"
 weight = 40
 [extra]
 description = "Ban clients that request a trap path"
+icon = "ban"
 +++
 
 # Ban List Module
@@ -36,9 +37,10 @@ DELETE FROM ksbh_ban_list_1a2b3c4d.bans WHERE address = '203.0.113.7';
 
 ## File provider
 
-In `ksbh.yaml`:
+The storage setting:
 
 ```yaml
+# ksbh.yaml
 storage:
   postgres_url: postgres://ksbh:password@postgres:5432/ksbh
 
@@ -46,9 +48,10 @@ wasm:
   allowed_capabilities: [logging, database, database-write]
 ```
 
-In `provider.yaml`:
+The module:
 
 ```yaml
+# provider.yaml
 modules:
   - name: ban-list
     type: ban-list
@@ -65,6 +68,7 @@ modules:
 ## Kubernetes
 
 ```yaml
+# ban-list.yaml
 apiVersion: modules.ksbh.rs/v1
 kind: ModuleConfiguration
 metadata:

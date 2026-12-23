@@ -5,30 +5,28 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ksbh Helm charts</title>
 <link rel="stylesheet" href="/css/style.css">
-<style>a{color:inherit}.ksbh-topbar a{text-decoration:none}</style>
 </head>
 <body class="ksbh-body">
-<div class="ksbh-shell">
-<nav class="ksbh-topbar">
+<header class="ksbh-topbar">
 <div class="ksbh-topbar__path"><a href="/" class="ksbh-wordmark">ksbh</a><span>/</span><span>charts</span></div>
-<div class="ksbh-topbar__links"><a href="https://github.com/nu-wa/ksbh">github</a><a href="https://codeberg.org/kekra/ksbh">codeberg</a></div>
-</nav>
-<div class="ksbh-doc-panel">
-<main class="ksbh-doc-shell ksbh-article">
-<h1 class="ksbh-page-title">Helm charts</h1>
-<div class="doc-body">
-<pre>helm repo add ksbh @url@
-helm repo update
-helm search repo ksbh --versions --devel</pre>
+<nav class="ksbh-topbar__links" aria-label="Source code"><a href="https://github.com/nu-wa/ksbh">GitHub</a><a href="https://codeberg.org/kekra/ksbh">Codeberg</a></nav>
+</header>
+<div class="ksbh-docs ksbh-docs--wide">
+<main class="ksbh-page">
+<h1 class="ksbh-page__title">Helm charts</h1>
+<p class="ksbh-page__summary">Add this repository to install KSBH in Kubernetes with Helm.</p>
+<div class="ksbh-prose">
+<div class="code-block" data-lang="sh"><pre><span class="code-prompt"></span>helm repo add ksbh @url@
+<span class="code-prompt"></span>helm repo update
+<span class="code-prompt"></span>helm search repo ksbh --versions --devel</pre></div>
 <h2>Versions</h2>
 <table>
-<thead><tr><th>version</th><th>download</th></tr></thead>
+<thead><tr><th>Version</th><th>Download</th></tr></thead>
 <tbody>@rows@</tbody>
 </table>
-<p>The repository index is at <a href="/index.yaml">index.yaml</a>.</p>
+<p>Helm reads the list of versions from <a href="/index.yaml">index.yaml</a>.</p>
 </div>
 </main>
-</div>
 </div>
 </body>
 </html>

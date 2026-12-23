@@ -4,6 +4,7 @@ weight = 60
 path = "/docs/module-development/"
 [extra]
 description = "Write your own module"
+icon = "code"
 +++
 
 # Module Development

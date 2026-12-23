@@ -1,8 +1,9 @@
 +++
-title = "Rate Limit Module"
+title = "Rate Limit"
 weight = 50
 [extra]
 description = "Limit how many requests a client can send"
+icon = "gauge"
 +++
 
 # Rate Limit Module
@@ -28,6 +29,7 @@ The defaults are a starting point. Look at your own traffic before relying on th
 ## File provider
 
 ```yaml
+# provider.yaml
 modules:
   - name: limit
     type: rate-limit
@@ -42,6 +44,7 @@ modules:
 ## Kubernetes
 
 ```yaml
+# rate-limit.yaml
 apiVersion: modules.ksbh.rs/v1
 kind: ModuleConfiguration
 metadata:

@@ -1,8 +1,9 @@
 +++
-title = "IP Filter Module"
+title = "IP Filter"
 weight = 30
 [extra]
 description = "Allow or deny clients by address, from lists of networks kept in files"
+icon = "globe"
 +++
 
 # IP Filter Module
@@ -45,6 +46,7 @@ The module needs the `files` capability, which the operator also has to allow wi
 ## File provider
 
 ```yaml
+# provider.yaml
 modules:
   - name: ip-filter
     type: ip-filter
@@ -61,6 +63,7 @@ modules:
 ## Kubernetes
 
 ```yaml
+# ip-filter.yaml
 apiVersion: modules.ksbh.rs/v1
 kind: ModuleConfiguration
 metadata:

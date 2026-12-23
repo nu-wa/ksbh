@@ -2,7 +2,7 @@ use xshell::{Shell, cmd};
 
 use crate::REPO_ROOT;
 
-/// Regenerates both `style.css` files from `shared.css`.
+/// Regenerates both `style.css` files from `shared.css`, and copies the city animation into the docs.
 pub fn run() -> anyhow::Result<()> {
     let shell = Shell::new()?;
     shell.change_dir(::std::path::Path::new(REPO_ROOT).join("docs"));
@@ -19,5 +19,6 @@ pub fn run() -> anyhow::Result<()> {
     ] {
         cmd!(shell, "{tailwind} -i {input} -o {output}").run()?;
     }
+    shell.copy_file("../crates/ksbh-ui/static/js/city.js", "static/js/city.js")?;
     Ok(())
 }

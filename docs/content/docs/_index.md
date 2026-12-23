@@ -6,8 +6,6 @@ description = "How to install, configure and extend KSBH"
 
 # KSBH Documentation
 
-How to install, configure and extend KSBH.
-
 ## [Getting Started](/docs/getting-started/)
 
 - [Quick Start](/docs/getting-started/quick-start/): get it running

@@ -3,6 +3,7 @@ title = "Modules"
 weight = 40
 [extra]
 description = "What modules are and which ones are built in"
+icon = "modules"
 +++
 
 # Modules

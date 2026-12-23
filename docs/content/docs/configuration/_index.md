@@ -3,6 +3,7 @@ title = "Configuration"
 weight = 30
 [extra]
 description = "How to configure KSBH"
+icon = "settings"
 +++
 
 # Configuration

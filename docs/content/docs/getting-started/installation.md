@@ -1,6 +1,8 @@
 +++
 title = "Installing KSBH"
 weight = 20
+[extra]
+description = "Install with Helm, Docker or from source"
 +++
 
 # Installing KSBH

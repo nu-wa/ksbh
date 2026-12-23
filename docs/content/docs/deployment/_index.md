@@ -2,6 +2,9 @@
 title = "Deployment"
 weight = 50
 path = "/docs/deployment/"
+[extra]
+description = "Run KSBH as a binary, in Docker or in Kubernetes"
+icon = "server"
 +++
 
 # Deployment

@@ -10,6 +10,7 @@ description = "A minimal process configuration for the file provider"
 A minimal process configuration for the file provider:
 
 ```yaml
+# ksbh.yaml
 provider:
   type: file
   path: provider.yaml

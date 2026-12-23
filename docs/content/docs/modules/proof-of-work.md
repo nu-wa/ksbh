@@ -1,8 +1,9 @@
 +++
-title = "Proof of Work Module"
+title = "Proof of Work"
 weight = 60
 [extra]
 description = "Make browsers do some work before they get through"
+icon = "cpu"
 +++
 
 # Proof of Work Module
@@ -31,6 +32,7 @@ The difficulty goes up for clients KSBH has counted trouble for, up to 6. A high
 ## File provider
 
 ```yaml
+# provider.yaml
 modules:
   - name: pow
     type: proof-of-work
@@ -60,6 +62,7 @@ ingresses:
 Keep the signing secret in a Secret. Keys of the Secret are merged into the module's configuration.
 
 ```yaml
+# proof-of-work.yaml
 apiVersion: v1
 kind: Secret
 metadata:

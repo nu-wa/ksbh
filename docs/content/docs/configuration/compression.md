@@ -23,6 +23,7 @@ A compressed response gets `Vary: Accept-Encoding` and a weak `ETag`.
 ## Setting
 
 ```yaml
+# ksbh.yaml
 proxy:
   compression: off       # on, off or enforced
   compression_level: 4   # 1 (fast) to 9 (small)

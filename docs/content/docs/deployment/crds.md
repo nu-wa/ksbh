@@ -2,6 +2,8 @@
 title = "Kubernetes CRDs"
 weight = 33
 path = "/docs/deployment/crds/"
+[extra]
+description = "The ModuleConfiguration resource"
 +++
 
 # Kubernetes CRDs
@@ -26,6 +28,7 @@ Helm installs this CRD but never upgrades it. After upgrading the chart, run `ku
 ## Example
 
 ```yaml
+# module.yaml
 apiVersion: modules.ksbh.rs/v1
 kind: ModuleConfiguration
 metadata:

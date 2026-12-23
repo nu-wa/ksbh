@@ -1,8 +1,9 @@
 +++
-title = "Scanner Module"
+title = "Scanner"
 weight = 20
 [extra]
 description = "Block clients that probe for paths which do not exist"
+icon = "scanner"
 +++
 
 # Scanner Module
@@ -24,6 +25,7 @@ A request that claims to be Chrome over HTTPS but sends no `Sec-Fetch-Site` head
 ## Example
 
 ```yaml
+# scanner.yaml
 apiVersion: modules.ksbh.rs/v1
 kind: ModuleConfiguration
 metadata:

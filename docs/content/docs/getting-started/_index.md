@@ -3,6 +3,7 @@ title = "Getting Started"
 weight = 10
 [extra]
 description = "Install and run KSBH"
+icon = "rocket"
 +++
 
 # Getting Started

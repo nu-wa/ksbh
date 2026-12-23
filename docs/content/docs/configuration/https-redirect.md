@@ -14,6 +14,7 @@ The redirect keeps the host, path and query. If the client wrote a port, KSBH re
 ## Setting
 
 ```yaml
+# ksbh.yaml
 proxy:
   https_redirect: on   # on, off or enforced
 ```

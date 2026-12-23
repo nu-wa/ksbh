@@ -1,8 +1,9 @@
 +++
-title = "Robots.txt Module"
+title = "Robots.txt"
 weight = 80
 [extra]
 description = "Serve a robots.txt"
+icon = "file"
 +++
 
 # Robots.txt Module
@@ -18,6 +19,7 @@ Answers `GET /robots.txt` with the configured text. Every other request continue
 ## File provider
 
 ```yaml
+# provider.yaml
 modules:
   - name: robots
     type: robots-dot-txt
@@ -34,6 +36,7 @@ modules:
 ## Kubernetes
 
 ```yaml
+# robots-txt.yaml
 apiVersion: modules.ksbh.rs/v1
 kind: ModuleConfiguration
 metadata:

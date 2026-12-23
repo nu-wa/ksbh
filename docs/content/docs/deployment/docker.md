@@ -2,6 +2,8 @@
 title = "Docker Deployment"
 weight = 31
 path = "/docs/deployment/docker/"
+[extra]
+description = "Run KSBH in a container"
 +++
 
 # Docker Deployment
@@ -16,9 +18,10 @@ docker build -f docker/build/release.Dockerfile -t ksbh .
 
 ## Run
 
-`ksbh.yaml`:
+The settings:
 
 ```yaml
+# ksbh.yaml
 provider:
   type: file
   path: /app/config/provider.yaml

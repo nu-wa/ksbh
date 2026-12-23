@@ -2,6 +2,8 @@
 title = "Kubernetes Deployment"
 weight = 32
 path = "/docs/deployment/kubernetes/"
+[extra]
+description = "Run KSBH as an Ingress controller with the Helm chart"
 +++
 
 # Kubernetes Deployment
@@ -15,6 +17,7 @@ KSBH then serves every `Ingress` with `ingressClassName: ksbh`, using the Servic
 ## Values you will want
 
 ```yaml
+# values.yaml
 image:
   repository: your-registry/ksbh
   tag: "0.2.0-beta.1"
@@ -47,6 +50,7 @@ The Service listens on 80 and 443.
 The chart only has values for some settings. Set any other key from the [configuration reference](/docs/configuration/reference/) with `configEnv`. Each entry becomes an environment variable:
 
 ```yaml
+# values.yaml
 configEnv:
   KSBH__STORAGE__MEMORY_MAX_BYTES: "536870912"
   KSBH__WASM__FAILURE_POLICY: fail-closed
@@ -58,6 +62,7 @@ configEnv:
 ## An application behind KSBH
 
 ```yaml
+# ingress.yaml
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -102,6 +107,7 @@ Single-stack `ClusterIP`, `NodePort` and `LoadBalancer` Services. Traffic goes t
 KSBH talks HTTP/1.1 to a Service unless the Service port says otherwise. Set `appProtocol` on the port to get HTTP/2:
 
 ```yaml
+# service.yaml
 apiVersion: v1
 kind: Service
 metadata:

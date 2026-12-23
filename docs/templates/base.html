@@ -1,131 +1,31 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="ksbh-casbah">
+<html lang="en">
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{% block title %}ksbh{% endblock title %}</title>
-        <meta
-            name="description"
-            content="{% block description %}Yet Another Rust reverse proxy built on pingora{% endblock description %}"
-        />
+        <meta name="description" content="{% block description %}A reverse proxy and Kubernetes Ingress controller written in Rust{% endblock description %}" />
         <link rel="icon" type="image/svg+xml" href="/logo.svg" />
         <link rel="icon" type="image/x-icon" href="/logo.ico" />
-        <link
-            rel="preload"
-            href="/fonts/IBMPlexSans/IBMPlexSans-Regular.woff2"
-            as="font"
-            type="font/woff2"
-        />
-        <link
-            rel="preload"
-            href="/fonts/IBMPlexSans/IBMPlexSans-Italic.woff2"
-            as="font"
-            type="font/woff2"
-        />
-        <link
-            rel="preload"
-            href="/fonts/IBMPlexSans/IBMPlexSans-SemiBold.woff2"
-            as="font"
-            type="font/woff2"
-        />
-        <link
-            rel="preload"
-            href="/fonts/IBMPlexSans/IBMPlexSans-Bold.woff2"
-            as="font"
-            type="font/woff2"
-        />
-        <link
-            rel="preload"
-            href="/fonts/IBMPlexMono/IBMPlexMono-Regular.woff2"
-            as="font"
-            type="font/woff2"
-        />
-        <link
-            rel="preload"
-            href="/fonts/IBMPlexMono/IBMPlexMono-Bold.woff2"
-            as="font"
-            type="font/woff2"
-        />
-        <link
-            rel="preload"
-            href="/fonts/SpaceGrotesk/SpaceGrotesk-Bold.woff2"
-            as="font"
-            type="font/woff2"
-        />
+        <link rel="preload" href="/fonts/Alexandria/Alexandria-ExtraBold.woff2" as="font" type="font/woff2" crossorigin />
+        <link rel="preload" href="/fonts/ReadexPro/ReadexPro-Regular.woff2" as="font" type="font/woff2" crossorigin />
         <link rel="stylesheet" href="/css/style.css" />
     </head>
     <body class="ksbh-body {% block body_class %}{% endblock body_class %}">
-        <div class="ksbh-shell">
-            <nav class="ksbh-topbar">
-                <div class="ksbh-topbar__path">
-                    <a href="/" class="ksbh-wordmark">ksbh</a>
-                    <span>/</span>
-                    <a href="/docs">docs</a>
-                    {% block crumb %}{% endblock crumb %}
-                </div>
-                <div class="ksbh-topbar__links">
-                    <a href="https://github.com/nu-wa/ksbh">github</a>
-                    <a href="https://codeberg.org/kekra/ksbh">codeberg</a>
-                </div>
+        <header class="ksbh-topbar">
+            <nav class="ksbh-topbar__path" aria-label="Breadcrumb">
+                <a href="/" class="ksbh-wordmark">ksbh</a>
+                <span>/</span>
+                <a href="/docs">docs</a>
+                {% block crumb %}{% endblock crumb %}
             </nav>
-
-            <div class="ksbh-main">
-                <main class="{% block main_class %}ksbh-main__content{% endblock main_class %}">
-                    {% block body %}{% endblock body %}
-                </main>
-            </div>
-
-        </div>
+            <div id="search"></div>
+            <nav class="ksbh-topbar__links" aria-label="Source code">
+                <a href="https://github.com/nu-wa/ksbh">GitHub</a>
+                <a href="https://codeberg.org/kekra/ksbh">Codeberg</a>
+            </nav>
+        </header>
+        {% block body %}{% endblock body %}
+        <script src="/js/code.js" defer></script>
     </body>
-    <script>
-        document.addEventListener("DOMContentLoaded", () => {
-            const scrollRoot = document.querySelector(".js-doc-scroll");
-            const toc = document.querySelector(".js-toc");
-            if (!scrollRoot || !toc) return;
-
-            const links = Array.from(toc.querySelectorAll(".js-toc-link"));
-            const targets = links
-                .map((link) => {
-                    const href = link.getAttribute("href") || "";
-                    if (!href.includes("#")) return null;
-                    const id = href.slice(href.indexOf("#") + 1);
-                    if (!id) return null;
-                    const target = document.getElementById(id);
-                    if (!target) return null;
-                    return { link, target };
-                })
-                .filter(Boolean);
-
-            if (!targets.length) return;
-
-            const setActive = (activeLink) => {
-                links.forEach((link) => {
-                    link.classList.remove("toc-link-active");
-                    if (link === activeLink) {
-                        link.classList.add("toc-link-active");
-                    }
-                });
-            };
-
-            const updateActive = () => {
-                const rootTop = scrollRoot.getBoundingClientRect().top;
-                let current = targets[0];
-
-                for (const item of targets) {
-                    const top = item.target.getBoundingClientRect().top - rootTop;
-                    if (top <= 120) {
-                        current = item;
-                    } else {
-                        break;
-                    }
-                }
-
-                setActive(current.link);
-            };
-
-            scrollRoot.addEventListener("scroll", updateActive, { passive: true });
-            window.addEventListener("hashchange", updateActive);
-            updateActive();
-        });
-    </script>
 </html>

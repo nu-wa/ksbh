@@ -12,6 +12,7 @@ Every key is shown with its default. You can leave out any of them, with these e
 The modules directory and the provider file must exist at startup. An unknown key is an error. A setting marked *secret* takes a string or `{ file: /path/to/file }`.
 
 ```yaml
+# ksbh.yaml
 server:
   threads: <available CPUs>
   grace_period_seconds: 25
@@ -115,7 +116,7 @@ wasm:
   timeout: 10s
   memory_size: 16            # MiB per module instance
   table_size: 1024
-  max_request_body_size: 65536# at most 65536
+  max_request_body_size: 65536 # at most 65536
   request_body_timeout: 10s
   outbound_http_timeout: 2s
   outbound_http_max_response_size: 1048576

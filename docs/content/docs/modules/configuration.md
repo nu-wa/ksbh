@@ -3,6 +3,7 @@ title = "Module Configuration"
 weight = 10
 [extra]
 description = "Turn modules on, order them and pick them per route"
+icon = "settings"
 +++
 
 # Module Configuration
