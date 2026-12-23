@@ -215,52 +215,42 @@ async fn a_slow_postgres_read_does_not_stall_other_keys() -> TestResult {
 }
 
 /// Unrelated reads that all miss are served in parallel, not one Postgres round trip at a time.
+/// With the table locked, Postgres must see every read waiting at the same moment.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn reads_of_missing_keys_run_in_parallel() -> TestResult {
+    const READS: u32 = 8;
+    let patient = Duration::from_secs(30);
     let postgres = PostgresServer::start().await?;
-    let map = Arc::new(map_on(&postgres.url, LOGICAL_TTL).await?);
-    let tasks = 32u32;
-    let per_task = 50u32;
+    let map = Arc::new(map_with(&postgres.url, LOGICAL_TTL, LOGICAL_TTL, patient).await?);
+    let blocker = raw_connection(&postgres.url).await?;
 
-    // The pool opens its connections as they are needed, and that is not what is measured here.
-    let mut warm = Vec::new();
-    for n in 0..tasks {
-        let map = map.clone();
-        warm.push(tokio::spawn(async move {
-            map.get(&counter_key(identity(100_000 + n))).await
-        }));
-    }
-    for handle in warm {
-        handle.await?;
-    }
+    // The first round opens the connections. In the second only the reads themselves can wait.
+    for round in 0..2 {
+        blocker
+            .batch_execute("BEGIN; LOCK TABLE ksbh_storage IN ACCESS EXCLUSIVE MODE")
+            .await?;
+        let mut reads = Vec::new();
+        for n in 0..READS {
+            let map = map.clone();
+            let id = counter_key(identity(round * READS + n));
+            reads.push(tokio::spawn(async move { map.get(&id).await }));
+        }
 
-    // Compared with one at a time on the same machine, so a busy machine slows both.
-    let started = Instant::now();
-    for n in 0..200 {
-        map.get(&counter_key(identity(200_000 + n))).await;
+        let started = Instant::now();
+        let mut waiting = 0i64;
+        while waiting < i64::from(READS) && started.elapsed() < patient / 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            waiting = blocker
+                .query_one("SELECT count(*) FROM pg_locks WHERE NOT granted", &[])
+                .await?
+                .try_get(0)?;
+        }
+        blocker.batch_execute("ROLLBACK").await?;
+        for read in reads {
+            assert_eq!(read.await?, None);
+        }
+        assert_eq!(waiting, i64::from(READS), "reads waiting in round {round}");
     }
-    let one_at_a_time = 200.0 / started.elapsed().as_secs_f64();
-
-    let started = Instant::now();
-    let mut handles = Vec::new();
-    for task in 0..tasks {
-        let map = map.clone();
-        handles.push(tokio::spawn(async move {
-            for n in 0..per_task {
-                let id = counter_key(identity(task * per_task + n));
-                map.get(&id).await;
-            }
-        }));
-    }
-    for handle in handles {
-        handle.await?;
-    }
-    let per_second = f64::from(tasks * per_task) / started.elapsed().as_secs_f64();
-
-    assert!(
-        per_second > one_at_a_time * 2.0,
-        "{per_second:.0} misses per second in parallel, {one_at_a_time:.0} one at a time"
-    );
     Ok(())
 }
 
