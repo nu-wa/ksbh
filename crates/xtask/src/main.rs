@@ -40,11 +40,7 @@ pub enum Command {
     /// Run what to run before pushing: unit tests, the binary e2e tests and the drills
     Check,
     /// Generate the ModuleConfiguration CRD into the Helm chart
-    Crd {
-        /// Fail if the committed CRD differs from the generated one
-        #[facet(args::named)]
-        check: bool,
-    },
+    Crd,
     /// Lint the Helm chart and render it in both provider modes
     Chart,
     /// Check that vendor/ is Pingora from crates.io plus vendor/patches and nothing else
@@ -142,7 +138,7 @@ fn main() -> anyhow::Result<()> {
             println!("all checks passed in {}s", started.elapsed().as_secs());
             Ok(())
         }
-        Command::Crd { check } => crd::run(check),
+        Command::Crd => crd::run(),
         Command::Chart => chart::run(),
         Command::Pingora => pingora::run(),
         Command::Css => css::run(),

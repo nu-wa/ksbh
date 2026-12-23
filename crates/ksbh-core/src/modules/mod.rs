@@ -41,3 +41,21 @@ pub struct ModuleConfigurationSpec {
     #[serde(default)]
     pub capabilities: Vec<String>,
 }
+
+#[cfg(test)]
+mod tests {
+    use kube::CustomResourceExt;
+
+    use super::ModuleConfiguration;
+
+    #[test]
+    fn the_crd_in_the_helm_chart_is_up_to_date() {
+        let committed =
+            include_str!("../../../../charts/ksbh/crds/moduleconfigurations.modules.ksbh.rs.yaml");
+        let generated = serde_yaml_bw::to_string(&ModuleConfiguration::crd()).ok();
+        assert!(
+            generated.as_deref() == Some(committed),
+            "the CRD is out of date; run `cargo xtask crd` and commit the result"
+        );
+    }
+}

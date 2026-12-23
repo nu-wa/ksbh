@@ -104,10 +104,6 @@ run = "cargo xtask bench --full"
 description = "Generate the ModuleConfiguration CRD into the Helm chart"
 run = "cargo xtask crd"
 
-[tasks."crd:check"]
-description = "Fail if the committed CRD differs from the generated one"
-run = "cargo xtask crd --check"
-
 [tasks.chart]
 description = "Lint the Helm chart and render it in both provider modes"
 run = "cargo xtask chart"

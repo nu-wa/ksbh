@@ -83,7 +83,7 @@ ksbh-core = { path = ".", features = ["test-util"] }
 tokio = { workspace = true, features = ["test-util"] }
 testcontainers = "0.29.2"
 tempfile = "3"
-# For the `crd` example.
+# For the `crd` example and the test that compares its output.
 serde_yaml_bw = "2.4.1"
 
 [features]

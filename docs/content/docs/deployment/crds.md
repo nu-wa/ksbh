@@ -39,4 +39,4 @@ spec:
     threshold: "14"
 ```
 
-The CRD is generated from the Rust types: `cargo xtask crd`, and `cargo xtask crd --check` in CI.
+The CRD is generated from the Rust types: `cargo xtask crd`. A unit test fails if the committed file is out of date.
