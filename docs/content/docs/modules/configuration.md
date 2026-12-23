@@ -1,287 +1,73 @@
----
-title: Module Configuration
-description: Configure module definitions, ordering, exclusions, and ingress attachment
----
++++
+title = "Module Configuration"
+weight = 10
+[extra]
+description = "Turn modules on, order them and pick them per route"
++++
 
 # Module Configuration
 
-This page covers how modules are defined, ordered, attached to ingresses, and excluded when needed.
+A module instance is a name, a `type` and its settings. You can have several instances of one type with different settings.
 
-## At A Glance
+## Outbound requests
 
-- every module definition needs an explicit `weight`
-- higher `weight` runs earlier
-- global modules always run before ingress modules
-- file provider exclusions use `excluded_modules`
-- Kubernetes exclusions use `ksbh.rs/excluded-modules`
+A module with `outbound-http` can only use `https`. It does not follow redirects and cannot reach private or loopback addresses. Two settings in the module's `config` change what it can reach:
 
-## File-Based Module Definitions
+- `allow-private-networks: "true"` allows hosts on your LAN or in your cluster
+- `allowed-hosts` is a comma-separated list of the only hosts it may call
 
-Each module definition lives under `modules:`:
+## Fields
 
-```yaml
-modules:
-  - name: <unique-name>
-    type: <module-type>
-    weight: <i32>
-    global: <true|false>
-    requires_body: <true|false>
-    config:
-      <key>: <value>
-```
+| Field | File provider | `ModuleConfiguration` | Meaning |
+|---|---|---|---|
+| Name | `name` | `metadata.name` | What Ingresses refer to |
+| Type | `type` | `spec.type` | Must match the module's type exactly |
+| Weight | `weight` | `spec.weight` | Order within the global or route group |
+| Global | `global` | `spec.global` | Run on every request. Default `false` |
+| Enforced | `enforced` | `spec.enforced` | Run on every request, and Ingresses cannot exclude it. Default `false` |
+| Capabilities | `capabilities` | `spec.capabilities` | What the instance may do. Must also be in `wasm.allowed_capabilities` |
+| Settings | `config` | `spec.config` | Module-specific keys |
+| Secret settings | `file` or `environment` values | `spec.secretRef` | See below |
+| Failure policy | `failure_policy` | not available | `fail-closed` or `fail-open` for this instance |
 
-### Fields
+## Values
 
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| `name` | string | Yes | Unique module instance name |
-| `type` | string | Yes | Module type |
-| `weight` | integer | Yes | Higher values run earlier within the same scope |
-| `global` | boolean | No | Apply to all ingresses when `true` |
-| `requires_body` | boolean | No | Load the request body before module execution |
-| `config` | object | No | Module-specific key/value configuration |
-
-## Module Type Aliases
-
-File-based type parsing is case-insensitive for built-in modules.
-
-| Canonical Type | Accepted File Aliases |
-|----------------|-----------------------|
-| `RateLimit` | `ratelimit`, `rate_limit`, `rate-limit`, `rate limit` |
-| `HttpToHttps` | `httpstohttps`, `http_to_https`, `http-to-https`, `http2https`, `http to https` |
-| `RobotsDotTXT` | `robotstxt`, `robots_txt`, `robots.txt`, `robotsdottxt` |
-| `OIDC` | `oidc` |
-| `POW` | `pow`, `proofofwork`, `proof-of-work`, `proof of work` |
-
-## Global vs Ingress Modules
-
-### Global Modules
-
-Global modules apply to every ingress:
-
-```yaml
-modules:
-  - name: enforce-https
-    type: http-to-https
-    weight: 100
-    global: true
-```
-
-### Ingress Modules
-
-Ingress modules are declared globally but attached only where needed:
-
-```yaml
-modules:
-  - name: app-auth
-    type: oidc
-    weight: 50
-    global: false
-    config:
-      issuer_url: "https://auth.example.com"
-      client_id: "my-app"
-      client_secret: "$OIDC_CLIENT_SECRET"
-
-ingresses:
-  - name: protected-app
-    host: app.example.com
-    modules:
-      - app-auth
-    paths:
-      - path: /
-        type: prefix
-        backend: service
-        service:
-          name: my-service
-          port: 80
-```
-
-## Ordering Rules
-
-Execution is a two-phase pipeline:
-
-1. sort global modules by `weight` descending
-2. sort ingress modules by `weight` descending
-3. run globals first, then ingress modules
-
-If two modules have the same `weight`, the module name is used as a deterministic tie-break.
-
-### Example
-
-```yaml
-modules:
-  - name: redirect-http
-    type: http-to-https
-    weight: 100
-    global: true
-
-  - name: oidc-main
-    type: oidc
-    weight: 1000
-    global: false
-```
-
-If `oidc-main` is attached to an ingress, `redirect-http` still runs first because global modules are always evaluated before ingress modules.
-
-## Excluding Global Modules
-
-### File Provider
-
-Use `excluded_modules` on the ingress:
-
-```yaml
-modules:
-  - name: redirect-http
-    type: http-to-https
-    weight: 100
-    global: true
-
-  - name: app-auth
-    type: oidc
-    weight: 50
-    global: false
-    config:
-      issuer_url: "https://auth.example.com"
-      client_id: "my-app"
-      client_secret: "$OIDC_CLIENT_SECRET"
-
-ingresses:
-  - name: app
-    host: app.example.com
-    modules:
-      - app-auth
-    excluded_modules:
-      - redirect-http
-    paths:
-      - path: /
-        type: prefix
-        backend: service
-        service:
-          name: app
-          port: 80
-```
-
-### Kubernetes Provider
-
-Use the ingress annotation:
-
-```yaml
-metadata:
-  annotations:
-    ksbh.rs/modules: "app-auth"
-    ksbh.rs/excluded-modules: "redirect-http"
-```
-
-## Ingress Configuration
-
-Each ingress can reference multiple module names:
-
-```yaml
-ingresses:
-  - name: <ingress-name>
-    host: <hostname>
-    modules:
-      - <module-name-1>
-      - <module-name-2>
-    excluded_modules:
-      - <global-module-name>
-    paths:
-      - path: <path>
-        type: <exact|prefix|implementation-specific>
-        backend: <service|static|self>
-        service:
-          name: <service-name>
-          port: <port>
-```
-
-## Environment Variable Resolution
-
-Values can reference environment variables using `$VAR_NAME`:
+In the file provider each setting says where its value comes from:
 
 ```yaml
 config:
-  client_secret: "$OIDC_CLIENT_SECRET"
+  difficulty:
+    literal: "4"
+  secret:
+    file: /run/secrets/pow
+  client_secret:
+    environment: OIDC_CLIENT_SECRET
 ```
 
-If `<VAR>_FILE` is set in the environment, the file provider prefers the file contents over the plain environment value.
+In a `ModuleConfiguration`, `spec.config` is a map of strings, and `spec.secretRef` names a Secret (`name` and `namespace`, both required) whose keys are merged over it. If the Secret is deleted, the module is removed, and Ingresses that still select it follow the failure policy.
 
-## Kubernetes ModuleConfiguration
+## Selecting modules
 
-Modules are represented as `ModuleConfiguration` resources:
+- File provider: `modules: [a, b]` and `excluded_modules: [c]` on an ingress.
+- Kubernetes: the annotations `ksbh.rs/modules: "a,b"` and `ksbh.rs/excluded-modules: "c"` on an Ingress.
 
-```yaml
-apiVersion: modules.ksbh.rs/v1
-kind: ModuleConfiguration
-metadata:
-  name: oidc-auth
-spec:
-  name: oidc-auth
-  type: OIDC
-  weight: 50
-  global: false
-  secretRef:
-    name: oidc-credentials
-```
+Excluding applies to global modules. A module that is both selected and excluded runs. The name `https-redirect` is not a module but the built-in [HTTP to HTTPS redirect](/docs/configuration/https-redirect/), and the same lists switch it for a route. The name `compression` is the same kind of built-in, for [response compression](/docs/configuration/compression/).
 
-### Fields
+Anyone who can create an Ingress can exclude a global module on it. If other people deploy to your cluster, set `enforced: true` on the modules they must not be able to turn off, such as authentication or rate limiting.
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `spec.name` | string | Module name |
-| `spec.type` | string | Canonical module type |
-| `spec.weight` | integer | Higher values run earlier within the same scope |
-| `spec.global` | boolean | Apply to all ingresses |
-| `spec.config` | object<string,string> | Inline module configuration key/value pairs |
-| `spec.secretRef` | object | Kubernetes Secret reference for module config |
-| `spec.requiresBody` | boolean | Whether the module needs the request body |
+## Order
 
-If both `spec.config` and `spec.secretRef` are set, secret values override inline keys on conflict.
+1. Global modules, then the modules the route selects.
+2. Within each group, by `weight`, highest first.
 
-### Referencing Modules From Ingress
+The first module that answers the request ends the chain.
 
-```yaml
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: my-app
-  annotations:
-    ksbh.rs/modules: "oidc-auth,rate-limit"
-spec:
-  ingressClassName: ksbh
-  rules:
-    - host: app.example.com
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: my-app
-                port:
-                  number: 80
-```
+## Running more than one KSBH
 
-## Troubleshooting
+A `ModuleConfiguration` is cluster-scoped. `spec.namespaceSelector` is matched against the labels of the namespace KSBH runs in, so each installation can take only its own modules.
 
-### Module Not Running
+## When configuration is wrong
 
-1. Check the module name is correctly attached to the ingress.
-2. Ensure `weight` is present on the module definition.
-3. For file-based exclusions, verify `excluded_modules` is not removing the module.
-4. Check KSBH logs for module load errors.
+If a module's settings are invalid, KSBH logs it and keeps the last valid ones. If a module fails while handling a request, the failure policy decides: `fail-closed` (the default) refuses the request and `fail-open` lets it through.
 
-### Ordering Looks Wrong
-
-1. Confirm the module `weight` values.
-2. Remember that global modules always run before ingress modules.
-3. If weights match, remember name ordering is the tie-break.
-
-### Body-Dependent Modules Failing
-
-If a module verifies form or JSON POST bodies, set `requires_body: true`. PoW verification is the canonical example.
-
-## See Also
-
-- [Modules Overview](/docs/modules/)
-- [YAML Configuration](../configuration/yaml-config/)
-- [Configuration Providers](../configuration/providers/)
+The same goes for a module that is not loaded: `fail-closed` routes answer `503`, `fail-open` routes work without it. A route that names a module that does not exist follows `wasm.failure_policy`, so by default it answers `503`.

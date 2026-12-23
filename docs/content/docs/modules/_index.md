@@ -1,124 +1,40 @@
 +++
 title = "Modules"
-description = "Overview of the KSBH module system"
 weight = 40
+[extra]
+description = "What modules are and which ones are built in"
 +++
 
-# Modules Overview
+# Modules
 
-Modules are request filters that run inside the proxy pipeline. They can inspect a request, mutate proxy state, or stop the request early by writing a response.
+Modules are WebAssembly programs that run on each request. A module lets the request through or answers it. KSBH counts what each client does, and modules decide what to do about it.
 
-## What Modules Are For
+## Built-in modules
 
-Use modules when you want KSBH to do work before the request reaches the backend, for example:
+| Module | `type` | Capabilities it needs |
+|---|---|---|
+| [Ban list](./ban-list) | `ban-list` | `database`, `database-write`, `logging` |
+| [IP filter](./ip-filter) | `ip-filter` | `files`, `logging` |
+| [OIDC](./oidc) | `oidc` | `storage`, `outbound-http`, `clock`, `secure-random`, `logging` |
+| [Proof of work](./proof-of-work) | `proof-of-work` | `storage`, `client`, `clock`, `logging` |
+| [Rate limit](./rate-limit) | `rate-limit` | `client`, `logging` |
+| [Scanner](./scanner) | `scanner` | `client`, `logging` |
+| [robots.txt](./robots-txt) | `robots-dot-txt` | `logging` |
 
-- rate-limit abusive clients
-- present a proof-of-work challenge
-- enforce OIDC authentication
-- serve `robots.txt`
-- redirect HTTP traffic to HTTPS
+## Turning a module on
 
-## How Modules Attach
+Three things have to be true:
 
-Modules are declared once, then attached in one of two scopes:
+1. The `.wasm` file is in `modules.modules_directory`. The release image ships all built-in modules in `/app/modules`.
+2. The instance is granted its capabilities in `capabilities`, and every one of them is also in `wasm.allowed_capabilities` in the KSBH configuration. That list is empty by default. The Helm chart sets it through `app.wasm.allowedCapabilities`.
+3. The instance is `global: true`, or an Ingress selects it by name.
 
-- **global modules**: `global: true`, applied to every ingress
-- **ingress modules**: attached only to a specific ingress
+## Order
 
-Global modules always run before ingress modules.
+Global modules run before route modules. Within each group, modules run by `weight`, see [Module configuration](./configuration). The first module that answers the request ends the chain.
 
-## Ordering Model
+## What KSBH records about clients
 
-Ordering is driven by explicit instance `weight`, not by module type.
+For every request KSBH updates decaying counters for three keys: the session (once the client has returned a valid session cookie), the address (IPv4 /32, IPv6 /64) and the network (IPv4 /24, IPv6 /48). Modules with the `client` capability read them: requests, successes, client errors, distinct missing paths, server errors and blocked requests, each with a 10 second and a 10 minute half-life.
 
-- higher `weight` runs earlier
-- global modules are sorted only against other global modules
-- ingress modules are sorted only against other ingress modules
-- final execution order is: sorted globals first, then sorted ingress modules
-- equal weights are resolved deterministically by module name
-
-That means a high-weight ingress module does **not** jump ahead of a lower-weight global module. Scope comes first, then weight within that scope.
-
-### Example
-
-```yaml
-modules:
-  - name: http-redirect
-    type: http-to-https
-    weight: 100
-    global: true
-
-  - name: oidc-main
-    type: oidc
-    weight: 1000
-    global: false
-```
-
-If `oidc-main` is attached to an ingress, execution is still:
-
-1. `http-redirect`
-2. `oidc-main`
-
-because the global phase runs before the ingress phase.
-
-## Excluding Global Modules
-
-An ingress can exclude selected global modules.
-
-- file provider: use `excluded_modules`
-- Kubernetes provider: use the `ksbh.rs/excluded-modules` annotation
-
-This is useful when a module should be global by default but skipped for a particular ingress.
-
-## File and Kubernetes Type Names
-
-Built-in modules use the same underlying enum in both providers.
-
-| Module | Purpose | Canonical Kubernetes Type | File Provider |
-|--------|---------|---------------------------|---------------|
-| [Rate Limit](./rate-limit) | Limits request rate based on client score | `RateLimit` | case-insensitive aliases accepted |
-| [Proof of Work](./proof-of-work) | Bot mitigation via computational challenges | `POW` | case-insensitive aliases accepted |
-| [OIDC](./oidc) | OpenID Connect authentication | `OIDC` | case-insensitive aliases accepted |
-| [Robots.txt](./robots-txt) | Serves custom robots.txt content | `RobotsDotTXT` | case-insensitive aliases accepted |
-| [HTTP to HTTPS](./http-to-https) | Redirects HTTP to HTTPS | `HttpToHttps` | case-insensitive aliases accepted |
-
-## Minimal Example
-
-```yaml
-modules:
-  - name: redirect-http
-    type: http-to-https
-    weight: 100
-    global: true
-
-  - name: app-auth
-    type: oidc
-    weight: 50
-    global: false
-    config:
-      issuer_url: "https://auth.example.com"
-      client_id: "ksbh-proxy"
-      client_secret: "$OIDC_CLIENT_SECRET"
-
-ingresses:
-  - name: my-app
-    host: app.example.com
-    modules:
-      - app-auth
-    paths:
-      - path: /
-        type: prefix
-        backend: service
-        service:
-          name: my-app
-          port: 80
-```
-
-## Start Here
-
-- [Module Configuration](./configuration) for ordering, scoping, exclusions, and YAML/Kubernetes examples
-- [Rate Limit](./rate-limit) for score-based request throttling
-- [Proof of Work](./proof-of-work) for bot mitigation
-- [OIDC](./oidc) for authenticated applications
-- [Robots.txt](./robots-txt) for crawler control
-- [HTTP to HTTPS](./http-to-https) for redirect handling
+The counters live in the memory of one KSBH process. They start empty after a restart and are not shared between replicas.

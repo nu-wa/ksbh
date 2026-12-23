@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="ksbh-casbah">
+<html lang="en">
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -8,13 +8,7 @@
             {{ inline_css|safe }}
         </style>
     </head>
-    <body class="ksbh-body">
-        <div class="ksbh-shell">
-            <div class="ksbh-main">
-                <main class="ksbh-main__content ksbh-main__content--minimal">
-                    {% block body %}{% endblock %}
-                </main>
-            </div>
-        </div>
+    <body>
+        {% block body %}{% endblock %}
     </body>
 </html>

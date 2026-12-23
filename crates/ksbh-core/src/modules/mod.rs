@@ -1,38 +1,10 @@
-pub mod runtime;
-pub mod chain;
+use ::std::{collections::HashMap, sync::Arc};
 
-pub type ModuleConfigurationValues =
-    ::std::sync::Arc<hashbrown::HashMap<ksbh_types::KsbhStr, ksbh_types::KsbhStr>>;
+pub mod wasm;
 
-#[derive(
-    Debug,
-    Clone,
-    PartialEq,
-    Default,
-    Eq,
-    Hash,
-    serde::Serialize,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-#[serde(rename_all = "lowercase")]
-#[schemars(with = "String")]
-pub enum ModuleConfigurationType {
-    #[default]
-    #[serde(alias = "RateLimit")]
-    RateLimit,
-    #[serde(alias = "HttpToHttps")]
-    HttpToHttps,
-    #[serde(alias = "RobotsDotTXT")]
-    RobotsDotTXT,
-    #[serde(alias = "OIDC")]
-    OIDC,
-    #[serde(alias = "POW")]
-    POW,
-    Custom(String),
-}
+pub type ModuleConfigurationValues = Arc<HashMap<Arc<str>, Arc<str>>>;
 
-impl ModuleConfigurationType {}
+pub type ModuleConfigurationType = String;
 
 #[derive(
     serde::Serialize,
@@ -52,17 +24,38 @@ impl ModuleConfigurationType {}
 )]
 #[serde(rename_all = "camelCase")]
 pub struct ModuleConfigurationSpec {
-    pub name: String,
     #[serde(rename = "type")]
-    pub r#type: ModuleConfigurationType,
+    pub r#type: String,
     pub weight: i32,
     #[schemars(default)]
     pub global: bool,
+    /// Runs on every request, and Ingresses cannot exclude it.
+    #[serde(default)]
+    pub enforced: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub secret_ref: Option<k8s_openapi::api::core::v1::SecretReference>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub config: Option<::std::collections::BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub namespace_selector: Option<k8s_openapi::apimachinery::pkg::apis::meta::v1::LabelSelector>,
     #[serde(default)]
-    #[schemars(default)]
-    pub requires_body: bool,
+    pub capabilities: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use kube::CustomResourceExt;
+
+    use super::ModuleConfiguration;
+
+    #[test]
+    fn the_crd_in_the_helm_chart_is_up_to_date() {
+        let committed =
+            include_str!("../../../../charts/ksbh/crds/moduleconfigurations.modules.ksbh.rs.yaml");
+        let generated = serde_yaml_bw::to_string(&ModuleConfiguration::crd()).ok();
+        assert!(
+            generated.as_deref() == Some(committed),
+            "the CRD is out of date; run `cargo xtask crd` and commit the result"
+        );
+    }
 }

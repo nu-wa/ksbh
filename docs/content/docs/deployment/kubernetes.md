@@ -1,99 +1,127 @@
 +++
 title = "Kubernetes Deployment"
 weight = 32
-path = "/deployment/kubernetes/"
+path = "/docs/deployment/kubernetes/"
 +++
 
 # Kubernetes Deployment
 
-## Helm Chart
-
-Chart location: `charts/ksbh/`
-
-## Quick Start
-
-```bash
+```sh
 helm install ksbh ./charts/ksbh --namespace ksbh --create-namespace
 ```
 
-## Key Chart Values
+KSBH then serves every `Ingress` with `ingressClassName: ksbh`, using the Services and TLS Secrets those Ingresses name, and runs the modules defined by `ModuleConfiguration` resources.
 
-The values file currently centers on these knobs:
+## Values you will want
 
 ```yaml
-configProvider:
-  mode: kubernetes
-
 image:
-  repository: ksbh
-  tag: latest
+  repository: your-registry/ksbh
+  tag: "0.2.0-beta.1"
 
 service:
   type: LoadBalancer
-  http: 8080
-  https: 8081
-  profiling: 8083
-  prometheus: 8084
+  loadBalancerIP: 192.0.2.10   # set this to an address of yours
 
 app:
-  redisUrl: "redis://redis.ksbh.svc.cluster.local:6379/0"
-  threads: 8
-  trustedProxies:
-    - "10.0.0.0/8"
-
-configEnv:
-  KSBH__CONSTANTS__COOKIE_SECURE: "false"
-
-env:
-  DEBUG_LEVEL: "info"
+  proxy:
+    # Only your own load balancer or proxy: anything listed here can set the client IP.
+    trustedProxies: ["192.0.2.20/32"]
+  wasm:
+    allowedCapabilities: [logging, client, storage, clock]
+  # An existing Secret holding the Postgres URL under the key `postgres-url`.
+  postgresUrlSecret:
+    name: ksbh-postgres
 ```
 
-## Configuration Provider Modes
+`app.postgresUrl` also works. The chart writes it into a Secret, but the value is then in your Helm values.
 
-- `configProvider.mode=file`: mount a YAML config file and set `KSBH__CONFIG_PATHS__CONFIG`
-- `configProvider.mode=kubernetes`: let KSBH watch cluster resources
+A module can only get a capability that is listed in `app.wasm.allowedCapabilities`. The default is enough for every built-in module except these:
 
-Runtime env vars derived from chart `app.*` values (for example `app.redisUrl`,
-`app.pyroscopeUrl`, `app.threads`, `app.constants.*`, `app.ports.*`,
-`app.listenAddresses.*`, `app.configPaths.modules`, `app.configPaths.staticContent`,
-`app.urlPaths.modules`, `app.performance.*`, `app.trustedProxies`) are injected
-in both modes.
+- OIDC also needs `outbound-http` and `secure-random`
+- ip-filter needs `files`
+- ban-list needs `database` and `database-write`
 
-`app.configPaths.config` is intentionally file-mode-only because setting
-`KSBH__CONFIG_PATHS__CONFIG` selects the file provider.
+The Service listens on 80 and 443.
 
-### File Mode Behavior
+The chart only has values for some settings. Set any other key from the [configuration reference](/docs/configuration/reference/) with `configEnv`. Each entry becomes an environment variable:
 
-When `configProvider.mode=file` is enabled, the chart:
+```yaml
+configEnv:
+  KSBH__STORAGE__MEMORY_MAX_BYTES: "536870912"
+  KSBH__WASM__FAILURE_POLICY: fail-closed
+  KSBH__PROXY__CLIENT_WRITE_TIMEOUT: 120s
+```
 
-- creates a ConfigMap-backed runtime config file
-- mounts it at `app.configPaths.config`
-- sets `KSBH__CONFIG_PATHS__CONFIG` in the container
-- still mounts application data at `/app/data` by default
-- still injects `KSBH__COOKIE_KEY` from a Kubernetes Secret
+`env.DEBUG_LEVEL` is the log filter. `app.pyroscopeUrl` needs an image built with the `profiling-pyroscope` feature, which the release image does not have.
 
-So file mode is still a Kubernetes deployment. It just selects the file provider inside the pod.
+## An application behind KSBH
 
-## Service Ports
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: app
+  annotations:
+    ksbh.rs/modules: "pow"
+spec:
+  ingressClassName: ksbh
+  tls:
+    - hosts: [app.example.com]
+      secretName: app-tls
+  rules:
+    - host: app.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: app
+                port:
+                  number: 80
+```
 
-| Port | Purpose |
-|------|---------|
-| 8080 | HTTP |
-| 8081 | HTTPS |
-| 8083 | Profiling |
-| 8084 | Prometheus metrics |
+## Annotations
 
-The internal health listener remains on `8082`, but it is not exposed by the Kubernetes Service.
+| Annotation | Value |
+|---|---|
+| `ksbh.rs/modules` | Comma-separated modules to run on this Ingress |
+| `ksbh.rs/excluded-modules` | Comma-separated global modules to skip. `https-redirect` turns the [HTTP to HTTPS redirect](/docs/configuration/https-redirect/) off for this Ingress, and `compression` turns [compression](/docs/configuration/compression/) off |
+| `ksbh.rs/upstream-tls` | `"true"` to talk TLS to the Service |
+| `ksbh.rs/upstream-tls-sni` | SNI to send to the Service |
+| `ksbh.rs/upstream-tls-verify-certificate` | `"false"` to skip verifying the Service's certificate |
+| `ksbh.rs/upstream-tls-alternative-name` | Name to verify the Service's certificate against |
 
-## Local kind Workflow
+## What is supported as a backend
 
-The repo's `mise run e2e-kubernetes-provider` task installs the chart into kind and maps:
+Single-stack `ClusterIP`, `NodePort` and `LoadBalancer` Services. Traffic goes to the Service's cluster IP. Headless, `ExternalName` and dual-stack Services answer `503`, as does an Ingress whose Service does not exist yet.
 
-- `18080` to HTTP
-- `18443` to HTTPS
-- `18083` to profiling
-- `18084` to Prometheus metrics
+## gRPC and other HTTP/2 backends
 
-## Important Constraint
+KSBH talks HTTP/1.1 to a Service unless the Service port says otherwise. Set `appProtocol` on the port to get HTTP/2:
 
-The chart does not create your application `Ingress` objects for you. Create those separately, and use `configProvider.mode=kubernetes` if you want KSBH to watch cluster `Ingress` and `ModuleConfiguration` resources.
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector:
+    app: api
+  ports:
+    - port: 9000
+      appProtocol: kubernetes.io/h2c   # or `h2`, together with ksbh.rs/upstream-tls: "true"
+```
+
+`kubernetes.io/h2c` is plaintext unless `ksbh.rs/upstream-tls` is set. `h2` is HTTP/2 over TLS and needs that annotation. Without it KSBH answers `503` and does not connect in plaintext. If a backend marked this way does not speak HTTP/2, the answer is `502`.
+
+- gRPC clients connect to KSBH over TLS. Plaintext h2c from clients is not supported, and neither is gRPC-Web translation.
+- A stream to these backends can stay silent for as long as it likes. It counts towards the 256 open requests per client until the backend starts to answer.
+- When KSBH or a module answers a gRPC request itself, the client gets a gRPC status: `UNAVAILABLE` for 429, 502 and 503, `DEADLINE_EXCEEDED` for 504, `UNAUTHENTICATED` for 401, `PERMISSION_DENIED` for 403. Access logs and metrics show the status from before the translation, such as `429`, not the `200` the client received.
+- Modules that read the request body wait for the whole body, so they do not work on routes with client or bidirectional streams.
+- Connections go to the Service's cluster IP, so Kubernetes picks the pod per connection to the backend.
+
+## Testing changes to the chart
+
+`cargo xtask e2e kind` builds the image, installs the chart in a kind cluster and runs the Kubernetes tests, once with Postgres and once without. It uses its own kubeconfig file and does not touch your current context.

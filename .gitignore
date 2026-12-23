@@ -1,7 +1,22 @@
 target/
+
+# AppleDouble files from macOS copies
+._*
+
+# Local secrets
+.env
+config.yaml
 .cache
 node_modules/
 docs/public/
 .env.ci.local
-bench/results/
-target/bench/
+.codegraph/
+.claude/
+.mcp.json
+CLAUDE.md
+opencode.json
+.envrc
+
+# cargo xtask helm-repo / publish output
+/dist/
+/.ci-cache/

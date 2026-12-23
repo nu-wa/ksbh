@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry
+  namespace: lab
+spec:
+  selector:
+    matchLabels: {app: registry}
+  template:
+    metadata:
+      labels: {app: registry}
+    spec:
+      containers:
+        - name: registry
+          image: registry:3.0.0
+          env:
+            - {name: OTEL_TRACES_EXPORTER, value: none}
+          ports:
+            - containerPort: 5000
+          readinessProbe:
+            tcpSocket: {port: 5000}
+            periodSeconds: 1
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: registry
+  namespace: lab
+spec:
+  selector: {app: registry}
+  ports:
+    - port: 5000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: registry-direct
+  namespace: lab
+spec:
+  type: NodePort
+  selector: {app: registry}
+  ports:
+    - port: 5000
+      nodePort: 31003
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: registry
+  namespace: lab
+spec:
+  ingressClassName: ksbh
+  tls:
+    - hosts: [registry.lab.localhost]
+      secretName: lab-tls
+  rules:
+    - host: registry.lab.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: registry
+                port: {number: 5000}

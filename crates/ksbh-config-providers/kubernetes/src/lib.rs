@@ -3,6 +3,7 @@
 //! Loads configuration from Kubernetes Custom Resources (ModuleConfiguration CRD)
 //! and watches for changes via the Kubernetes API.
 
-pub mod provider;
+mod modules;
+mod provider;
 
 pub use provider::KubeConfigProvider;

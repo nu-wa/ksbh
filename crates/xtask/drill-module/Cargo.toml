@@ -1,0 +1,27 @@
+# A module that misbehaves on purpose, for `cargo xtask drill`. Not part of the workspace.
+[package]
+name = "misbehave"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# Builds the same module as type `misbehave-body`, which may read request bodies.
+body = []
+# Builds the same module as type `misbehave-response`, which runs on responses.
+response = []
+# Builds the same module as type `misbehave-files`, which reads files.
+files = []
+# Builds the same module as type `misbehave-database`, which uses a database.
+database = []
+
+[dependencies]
+ksbh-modules-sdk = { path = "../../ksbh-modules-sdk" }
+
+[profile.release]
+panic = "abort"
+
+[workspace]

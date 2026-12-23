@@ -1,111 +1,58 @@
 +++
 title = "Examples"
-description = "Real-world module examples"
 weight = 40
 path = "/docs/module-development/examples/"
+[extra]
+description = "Short module samples"
 +++
 
-# Example Modules
+# Examples
 
-These examples stay within the behavior the current SDK actually exposes.
+The built-in modules in `crates/ksbh-modules/` are full examples. From smallest to largest: `robots-txt`, `rate-limit`, `scanner`, `proof-of-work`, `oidc`.
 
-## Example 1: IP Blocking
+## Block on a custom counter
+
+Needs the `client` capability.
 
 ```rust
-pub fn process(
-    ctx: ksbh_modules_sdk::RequestContext<'_>,
-) -> ::std::result::Result<ksbh_modules_sdk::ModuleResult, ksbh_modules_sdk::ModuleError> {
-    let blocked_ips = ctx
-        .config
-        .get("blocked_ips")
-        .map(|v| v.split(',').map(|s| s.trim().to_owned()).collect::<::std::vec::Vec<_>>())
-        .unwrap_or_default();
+fn handle(call: Call) -> Result<Outcome, ModuleError> {
+    let request = &request_call(&call).request;
 
-    if let Some(forwarded) = ctx.headers.get("X-Forwarded-For") {
-        if let Ok(ip) = forwarded.to_str() {
-            if blocked_ips.iter().any(|blocked| ip.contains(blocked)) {
-                ctx.logger.info(&format!("blocking {}", ip));
-                let response = http::Response::builder()
-                    .status(http::StatusCode::FORBIDDEN)
-                    .body(bytes::Bytes::from("blocked"))?;
-                return Ok(ksbh_modules_sdk::ModuleResult::Stop(response));
-            }
-        }
+    if client::signal(client::Scope::Address, "bad-token") > 10.0 {
+        return Ok(respond!(403));
     }
 
-    Ok(ksbh_modules_sdk::ModuleResult::Pass)
+    if header(request, "x-api-token").is_some_and(|token| !looks_valid(token)) {
+        client::add(client::Scope::Address, "bad-token", 1.0);
+        return Ok(respond!(401));
+    }
+
+    Ok(continue_request())
 }
 ```
 
-## Example 2: API Guard
+## Accept a token once
 
-If you need a real `401` or `403`, return a response explicitly:
+Needs the `storage` capability.
 
 ```rust
-pub fn process(
-    ctx: ksbh_modules_sdk::RequestContext<'_>,
-) -> ::std::result::Result<ksbh_modules_sdk::ModuleResult, ksbh_modules_sdk::ModuleError> {
-    let api_key = ctx
-        .headers
-        .get("X-API-Key")
-        .and_then(|v| v.to_str().ok());
+let first_use = storage::shared_insert(token, &[1], Some(300_000))
+    .map_err(|error| ModuleError::HostOperationFailed(format!("{error:?}")))?;
 
-    if api_key.is_none() {
-        let response = http::Response::builder()
-            .status(http::StatusCode::UNAUTHORIZED)
-            .body(bytes::Bytes::from("missing api key"))?;
-        return Ok(ksbh_modules_sdk::ModuleResult::Stop(response));
-    }
-
-    Ok(ksbh_modules_sdk::ModuleResult::Pass)
+if !first_use {
+    return Ok(respond!(409, text: "already used"));
 }
 ```
 
-## Example 3: Score-Based Guard
+## Ask another service
+
+Needs the `outbound-http` capability. The call is bounded by `wasm.outbound_http_timeout`.
 
 ```rust
-pub fn process(
-    ctx: ksbh_modules_sdk::RequestContext<'_>,
-) -> ::std::result::Result<ksbh_modules_sdk::ModuleResult, ksbh_modules_sdk::ModuleError> {
-    let score = ctx.metrics.get_score(ctx.metrics_key);
-    let threshold = ctx
-        .config
-        .get("block_threshold")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(100);
+let response = http::fetch(&Method::Get, "https://auth.example.com/check", &[], None)
+    .map_err(|error| ModuleError::HostOperationFailed(format!("{error:?}")))?;
 
-    if score > threshold {
-        let response = http::Response::builder()
-            .status(http::StatusCode::TOO_MANY_REQUESTS)
-            .body(bytes::Bytes::from("too many requests"))?;
-        return Ok(ksbh_modules_sdk::ModuleResult::Stop(response));
-    }
-
-    Ok(ksbh_modules_sdk::ModuleResult::Pass)
+if response.status != 200 {
+    return Ok(respond!(403));
 }
-```
-
-## Configuration Shape
-
-Use normal KSBH config, not a `proxy.modules` block:
-
-```yaml
-modules:
-  - name: score-guard
-    type: score-guard
-    config:
-      block_threshold: "100"
-
-ingresses:
-  - name: app
-    host: example.com
-    modules:
-      - score-guard
-    paths:
-      - path: /
-        type: prefix
-        backend: service
-        service:
-          name: web
-          port: 80
 ```

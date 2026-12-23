@@ -1,8 +1,8 @@
 # KSBH
 
-A modular reverse proxy server built on top of [pingora](https://github.com/cloudflare/pingora).
+A reverse proxy and Kubernetes Ingress controller with modules, built on [pingora](https://github.com/cloudflare/pingora).
 
-> [!NOTE]  
+> [!NOTE]
 > **AI Disclaimer**: AI was used in the project.
 
 ## Why KSBH?
@@ -14,117 +14,60 @@ I thought of the project as a simple reverse proxy at first, and decided to stic
 
 ## Features
 
-- **HTTP/HTTPS Reverse Proxy**: Built on pingora for high performance
-- **Dynamic TLS**: SNI-based certificate lookup with automatic certificate rotation
-- **Modular request filtering Architecture**: Module system via FFI dynamic libraries
-- **Kubernetes Integration**: Configuration via Custom Resources or file-based config
-- **Built-in Modules**:
-  - HTTP to HTTPS redirection
-  - OIDC authentication
-  - Proof-of-work challenge (bot protection)
-  - Rate limiting
-  - robots.txt handling
+- HTTP/1.1 and HTTP/2 reverse proxy on pingora
+- TLS, with a certificate per host name. New certificates are picked up without a restart
+- Routes come from Kubernetes (`Ingress` and `ModuleConfiguration`) or from a YAML file, and changes apply while it runs
+- Modules are WebAssembly. They run in a sandbox and can only do what you allow
+- Counts what each session, address and network does, so modules can spot bad traffic
+- Can give modules the JA4 TLS fingerprint and the network number (ASN) of a client
+- Postgres for sessions and module data, if you want them to survive restarts
+- Prometheus metrics, health and readiness endpoints
 
-## Architecture
+## Built-in modules
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                         ksbh                                │
-│                    (cargo package: ksbh)                    │
-├─────────────────────────────────────────────────────────────┤
-│  ksbh-bin (entry point)                                     │
-│  ├── Static content (health checks, error pages)            │
-│  ├── TLS termination                                        │
-│  └── Orchestrates ksbh-core + config provider + modules     │
-├─────────────────────────────────────────────────────────────┤
-│  ksbh-core                                                  │
-│  ├── Proxy logic & request handling                         │
-│  ├── Routing (host + path based)                            │
-│  ├── Module system (FFI plugins)                            │
-│  ├── Storage (Redis)                                        │
-│  ├── Config providers                                       │
-│  └── generate_crd (dev utility binary)                      │
-├─────────────────────────────────────────────────────────────┤
-│  ksbh-modules (cdylib, loaded dynamically at runtime)       │
-│  ├── http_to_https                                          │
-│  ├── oidc                                                   │
-│  ├── proof-of-work                                          │
-│  ├── rate-limit                                             │
-│  └── robots-txt                                             │
-├─────────────────────────────────────────────────────────────┤
-│  ksbh-modules-sdk (FFI bindings for custom modules)         │
-├─────────────────────────────────────────────────────────────┤
-│  ksbh-types (shared type definitions)                       │
-├─────────────────────────────────────────────────────────────┤
-│  Config Providers:                                          │
-│  ├── ksbh-config-providers-file (YAML file watching)        │
-│  └── ksbh-config-providers-kubernetes (K8s CRD + Ingress)   │
-└─────────────────────────────────────────────────────────────┘
+| Module | What it does |
+|--------|--------------|
+| `ban-list` | Bans clients that request a trap path, and remembers the bans in its own database |
+| `ip-filter` | Allows or denies clients by address, from lists in files |
+| `oidc` | Requires sign-in with an OpenID Connect provider |
+| `proof-of-work` | Makes browsers solve a small challenge before they get through |
+| `rate-limit` | Limits requests per session, address and network |
+| `scanner` | Blocks clients that probe for paths which do not exist |
+| `robots-dot-txt` | Serves a `robots.txt` |
+
+## Layout
+
+| Crate | Contents |
+|-------|----------|
+| `crates/ksbh-bin` | The `ksbh` binary |
+| `crates/ksbh-core` | Proxying, routing, TLS, sessions, storage, client counters |
+| `crates/ksbh-config-providers/*` | File and Kubernetes configuration providers |
+| `crates/ksbh-modules-runtime` | The WIT contract between KSBH and modules |
+| `crates/ksbh-modules-sdk` | Rust SDK for writing modules |
+| `crates/ksbh-modules/*` | The built-in modules |
+| `crates/xtask` | Build, end-to-end tests, benchmarks |
+| `charts/ksbh` | Helm chart |
+
+## Development
+
+```sh
+cargo test --workspace     # unit tests
+cargo xtask e2e binary     # end-to-end tests against the binary (needs Docker)
+cargo xtask e2e kind       # end-to-end tests against the Helm chart (needs Docker and kind)
+cargo xtask bench          # benchmarks
+cargo xtask chart          # lint and render the chart
 ```
 
-## Modules
-
-KSBH uses an FFI-based module system. Modules are compiled as `cdylib` (C-compatible dynamic libraries) and loaded at runtime via `libloading`.
-
-### Built-in Modules
-
-| Module | Description |
-|--------|-------------|
-| `http_to_https` | Redirects HTTP requests to HTTPS |
-| `oidc` | OpenID Connect authentication with PKCE, token refresh, and OIDC discovery |
-| `proof-of-work` | Hashcash-style PoW challenge for bot protection with dynamic difficulty scaling and caching |
-| `rate-limit` | Metrics-based rate limiting using score thresholds |
-| `robots-txt` | Serves static robots.txt content |
+Documentation is in [docs/](docs/content/docs/).
 
 ## Alternatives
 
-If you're looking for a production-grade solution, consider:
+If you need something for production, use one of these:
 
 - [Kong](https://konghq.com/)
 - [Caddy](https://caddyserver.com/)
 - [Traefik](https://traefik.io/)
 - [Envoy](https://www.envoyproxy.io/)
-
-## Local CI
-
-Build the CI image locally first:
-
-```bash
-docker build -f docker/build/ci.Dockerfile -t ksbh-ci:local .
-```
-
-Copy `.env.ci.local.example` to `.env.ci.local` and fill in any Harbor or Docker auth settings you want to use.
-
-Direct job execution inside the same `ksbh-ci` image:
-
-```bash
-mise run ci-job build-rust
-mise run ci-job test-binary
-mise run ci-job test-modules
-mise run ci-job test-k8s
-mise run ci-job test-miri
-mise run ci-job build-docs
-mise run ci-job helm-artifacts
-```
-
-This is the supported local CI path. It runs the same project task graph used by Forgejo CI, but it does not attempt to emulate Forgejo workflow YAML locally.
-
-Local defaults are no-publish, local/test image tags, and optional Harbor-backed cache reuse when Docker auth is available.
-
-For faster repeated local runs, set persistent cache paths in `.env.ci.local`:
-
-```bash
-KSBH_LOCAL_CARGO_REGISTRY=$HOME/.cache/ksbh/cargo/registry
-KSBH_LOCAL_CARGO_GIT=$HOME/.cache/ksbh/cargo/git
-KSBH_LOCAL_SCCACHE_DIR=$HOME/.cache/ksbh/sccache
-KSBH_MIRI_RUSTUP_HOME=$HOME/.cache/ksbh/miri/rustup
-KSBH_MIRI_CARGO_HOME=$HOME/.cache/ksbh/miri/cargo
-KSBH_MIRI_TARGET_DIR=$HOME/.cache/ksbh/miri/target
-```
-
-The first three speed up normal `ci-job` runs. The Miri paths keep nightly/toolchain state and target output across `mise run ci-job test-miri`, which is the biggest local speedup for that lane.
-
-If you're on Apple Silicon, keep Colima on ARM normally. Build and run `ksbh-ci:local` natively unless you have a specific reason to do an amd64-only parity check.
 
 ## License
 

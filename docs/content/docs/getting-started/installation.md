@@ -5,39 +5,34 @@ weight = 20
 
 # Installing KSBH
 
-## Prerequisites
-
-**System libraries** (Debian/Ubuntu): pkg-config, libssl-dev, build-essential, cmake
-
-**Redis** (optional): Recommended for session storage, scoring, and modules that depend on shared state.
-
 ## Kubernetes
 
-### Helm
-
-```bash
+```sh
 helm install ksbh ./charts/ksbh --namespace ksbh --create-namespace
 ```
 
-The local chart in `charts/ksbh/` installs the `ModuleConfiguration` CRD.
+See [Kubernetes deployment](/docs/deployment/kubernetes/) for the values you will want to set.
 
 ## Docker
 
-## Standalone Binary
+```sh
+docker build -f docker/build/release.Dockerfile -t ksbh .
+```
 
-Requires [rustup](https://rust-lang.org/tools/install/) or [mise](https://mise.jdx.dev).
+See [Docker deployment](/docs/deployment/docker/).
 
-```bash
+## From source
+
+You need Rust (the version in `rust-toolchain.toml`) and, on Debian or Ubuntu, `pkg-config`, `libssl-dev`, `build-essential` and `cmake`.
+
+```sh
 git clone https://github.com/nu-wa/ksbh.git
-cd ksbh/crates
-cargo build -p ksbh --release
-# or: mise run build
+cd ksbh
+cargo build --release -p ksbh
 ```
 
-If you are still in `crates/`, the binary is `target/release/ksbh`.
+The binary is `target/release/ksbh`. Modules are built separately for `wasm32-wasip2`, see the [quick start](/docs/getting-started/quick-start/).
 
-```bash
-export KSBH__COOKIE_KEY="$(openssl rand -base64 64)"
-export KSBH__REDIS_URL="redis://localhost:6379"
-./target/release/ksbh
-```
+## Postgres
+
+Optional. Without it, sessions and module storage live in memory and are lost on restart. KSBH creates its `ksbh_storage` table itself, so the database user needs the right to create tables. Modules with a database also need Postgres 15 or newer and a user that may create roles, see [Database](/docs/module-development/sdk-reference/#sdk-reference--database).

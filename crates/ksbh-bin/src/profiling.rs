@@ -1,33 +1,38 @@
 pub struct ProfilingHttpApp;
 
+#[cfg(feature = "profiling-pyroscope")]
 pub fn create_pyroscope_agent(
-    config: &ksbh_core::config::Config,
-) -> Option<pyroscope::PyroscopeAgent<pyroscope::pyroscope::PyroscopeAgentRunning>> {
-    if let Some(url) = &config.pyroscope_url {
-        match pyroscope::pyroscope::PyroscopeAgentBuilder::new(url.as_str(), "ksbh")
+    config: &ksbh_core::configuration::Configuration,
+) -> Option<pyroscope::pyroscope::PyroscopeAgent<pyroscope::pyroscope::PyroscopeAgentRunning>> {
+    let pyroscope = config.observability.pyroscope.as_ref()?;
+
+    let built_agent =
+        match pyroscope::pyroscope::PyroscopeAgentBuilder::new(pyroscope.endpoint.as_str(), "ksbh")
             .backend(pyroscope_pprofrs::pprof_backend(
-                pyroscope_pprofrs::PprofConfig::new().sample_rate(100),
+                pyroscope_pprofrs::PprofConfig::new().sample_rate(pyroscope.sample_rate.get()),
             ))
             .build()
         {
-            Ok(built_agent) => match built_agent.start() {
-                Ok(running_agent) => {
-                    tracing::info!("Started pyroscope agent: {:?}", running_agent);
-                    return Some(running_agent);
-                }
-                Err(e) => {
-                    tracing::error!("Failed to start pyroscope agent: {:?}", e);
-                }
-            },
+            Ok(built_agent) => built_agent,
             Err(e) => {
                 tracing::error!("Failed to build pyroscope agent: {:?}", e);
+                return None;
             }
+        };
+
+    match built_agent.start() {
+        Ok(running_agent) => {
+            tracing::info!("Started pyroscope agent: {:?}", running_agent);
+            Some(running_agent)
+        }
+        Err(e) => {
+            tracing::error!("Failed to start pyroscope agent: {:?}", e);
+            None
         }
     }
-
-    None
 }
 
+#[cfg(feature = "profiling-heap")]
 fn write_resp(
     body: &[u8],
     status: http::StatusCode,
@@ -45,9 +50,15 @@ fn write_resp(
     if let Some(enc) = content_encoding {
         res = res.header(http::header::CONTENT_ENCODING, enc);
     }
-    res.body(body.to_vec()).unwrap()
+    res.body(body.to_vec()).unwrap_or_else(|error| {
+        tracing::error!(%error, "failed to build profiling response");
+        let mut response = http::Response::new(Vec::new());
+        *response.status_mut() = http::StatusCode::INTERNAL_SERVER_ERROR;
+        response
+    })
 }
 
+#[cfg(feature = "profiling-heap")]
 #[async_trait::async_trait]
 impl pingora::apps::http_app::ServeHttp for ProfilingHttpApp {
     async fn response(
@@ -86,6 +97,7 @@ impl pingora::apps::http_app::ServeHttp for ProfilingHttpApp {
     }
 }
 
+#[cfg(feature = "profiling-heap")]
 pub fn profiling_service()
 -> pingora::services::listening::Service<pingora::apps::http_app::HttpServer<ProfilingHttpApp>> {
     let server = pingora::apps::http_app::HttpServer::new_app(ProfilingHttpApp);

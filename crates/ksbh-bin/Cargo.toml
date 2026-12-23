@@ -1,83 +1,60 @@
 [package]
 name = "ksbh"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 edition = "2024"
+
+[lib]
+name = "ksbh"
+path = "src/lib.rs"
 
 [[bin]]
 name = "ksbh"
 path = "src/main.rs"
 
 [dependencies]
-async-compression = { version = "0.4.37", features = ["all", "tokio"] }
 async-trait = { workspace = true }
-bytes = { workspace = true }
-base64 = { workspace = true }
-hashbrown = { workspace = true }
 http = { workspace = true }
-h2 = "0.4.13"
-http_to_https = { path = "../ksbh-modules/http_to_https/" }
-httpdate = "1.0.3"
 jemalloc_pprof = { version = "0.8.1", optional = true }
 ksbh-config-providers-file = { path = "../ksbh-config-providers/file" }
 ksbh-config-providers-kubernetes = { path = "../ksbh-config-providers/kubernetes" }
 ksbh-core = { path = "../ksbh-core" }
-ksbh-ui = { path = "../ksbh-ui" }
-ksbh-types = { workspace = true }
-memmap2 = "0.9.9"
-mime_guess = "2.0.5"
-oidc = { path = "../ksbh-modules/oidc/" }
+notify = { workspace = true }
+walkdir = "2.5.0"
+prometheus = { version = "0.14.0", default-features = false }
 pingora = { workspace = true }
-pingora-runtime = { workspace = true }
 # KSBH
-proof-of-work = { path = "../ksbh-modules/proof-of-work/" }
 # Profiling
 pyroscope = { version = "0.5.8", optional = true }
 pyroscope_pprofrs = { version = "0.2.10", optional = true }
-rate-limit = { path = "../ksbh-modules/rate-limit/" }
-redis = { workspace = true }
-robots-txt = { path = "../ksbh-modules/robots-txt/" }
-scc = { workspace = true }
-schemars = { workspace = true }
 # Parsing deps
-serde = { workspace = true }
 serde_json = { workspace = true }
-smol_str = { workspace = true }
-tikv-jemallocator = { workspace = true }
+tikv-jemallocator = { workspace = true, optional = true }
 tokio = { workspace = true }
 # Logging
 tracing = { workspace = true }
-tracing-appender = { workspace = true }
 tracing-log = "0.2"
 tracing-subscriber = { workspace = true }
-urlencoding = { workspace = true }
-uuid = { workspace = true }
 
-mimalloc = { workspace = true }
+mimalloc = { workspace = true, optional = true }
+libmimalloc-sys = { version = "0.1.49", features = ["extended"], optional = true }
+snmalloc-rs = { version = "0.7.6", optional = true }
 
 anyhow = { workspace = true }
-thiserror = { workspace = true }
-
-# Internal
-[dependencies.askama]
-workspace = true
-
-[dependencies.futures]
-workspace = true
-default-features = false
-features = ["alloc", "async-await"]
-
-[dependencies.k8s-openapi]
-workspace = true
-
-[dependencies.kube]
-workspace = true
 
 [features]
-default = ["profiling"]
-profiling = [
-  "jemalloc_pprof",
-  "pyroscope",
-  "pyroscope_pprofrs",
+default = ["alloc-jemalloc"]
+alloc-mimalloc = ["dep:mimalloc", "dep:libmimalloc-sys"]
+alloc-jemalloc = ["dep:tikv-jemallocator"]
+alloc-snmalloc = ["dep:snmalloc-rs"]
+# The glibc allocator: no custom global allocator.
+alloc-system = []
+profiling-pyroscope = ["dep:pyroscope", "dep:pyroscope_pprofrs"]
+profiling-heap = [
+  "dep:jemalloc_pprof",
+  "alloc-jemalloc",
   "tikv-jemallocator/profiling",
   "tikv-jemallocator/unprefixed_malloc_on_supported_platforms",
 ]
+
+[lints]
+workspace = true

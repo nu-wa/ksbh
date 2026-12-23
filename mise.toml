@@ -1,318 +1,150 @@
-min_version = "2026.5.15"
+min_version = "2026.6.10"
 
 [tools]
-rust = "1.92.0"
+rust = { version = "1.100.1", targets = "wasm32-wasip2" }
 "github:orhun/git-cliff" = "2.13.1"
-"github:endevco/aube" = "1.17.1"
-"github:jdx/hk" = "1.46.0"
-"github:tsenart/vegeta" = "v12.12.0"
-python = "3.12.7"
+"aqua:grafana/k6" = "1.8.0"
+cargo-audit = "0.23.0"
+grpcurl = "1.9.3"
+helm = "4.3.3"
+kind = "0.33.0"
+kubectl = "1.38.0"
+"cargo:cargo-nextest" = "0.9.137"
 
-[env]
-MISE_TASK_OUTPUT = "interleave"
-MISE_YES = "true"
-NO_COLOR = "1"
+# Every task below is a thin wrapper around `cargo xtask`, which owns the logic.
+# The alias `xtask` is defined in .cargo/config.toml.
 
-[settings]
-python.github_attestations = false
+[tasks.xtask]
+description = "Run any cargo xtask command; pass arguments after `--`"
+run = "cargo xtask"
 
-[tasks."build-rust"]
-description = "Build Rust binaries and support libraries used by CI"
-sources = [
-  "crates/Cargo.toml",
-  "crates/Cargo.lock",
-  "crates/**/Cargo.toml",
-  "crates/**/src/**/*.rs",
-  "crates/ksbh-ui/static/css/**/*.css",
-]
-outputs = [
-  "crates/target/debug/ksbh",
-]
-run = """
-cargo build --manifest-path crates/Cargo.toml -p ksbh
-"""
+[tasks.build]
+description = "Build the workspace (debug)"
+run = "cargo xtask build"
 
-[tasks."bump-version"]
-description = "Bump Rust workspace and Helm chart versions"
-run = "bash mise-tasks/bump-version"
+[tasks."build:release"]
+description = "Build the workspace with the release profile"
+run = "cargo xtask build --release"
 
-[tasks."compile-test-binaries"]
-description = "Compile Rust test binaries without running them"
-depends = ["build-rust"]
-sources = [
-  "crates/Cargo.toml",
-  "crates/Cargo.lock",
-  "crates/**/Cargo.toml",
-  "crates/**/src/**/*.rs",
-  "crates/tests/tests/**/*.rs",
-]
-run = """
-cargo test --manifest-path crates/Cargo.toml --workspace --tests --no-run
-"""
+[tasks.check]
+description = "Type-check the whole workspace without building binaries"
+run = "cargo check --manifest-path Cargo.toml --workspace"
 
-[tasks."build-release-image"]
-description = "Build the release image with buildx"
-sources = [
-  "docker/build/release.Dockerfile",
-  "docker/build/release-entrypoint.sh",
-  "crates/Cargo.toml",
-  "crates/Cargo.lock",
-  "crates/**/Cargo.toml",
-  "crates/**/src/**/*.rs",
-]
-run = "bash mise-tasks/build-release-image"
+[tasks.test]
+description = "Unit tests, binary e2e tests and drills, with fast local builds"
+run = "cargo xtask check"
 
-[tasks."test-binary"]
-description = "Run direct binary integration tests"
-depends = ["compile-test-binaries"]
-run = "bash mise-tasks/e2e-binary"
+[tasks."fmt:check"]
+description = "Fail if the code is not formatted"
+run = "cargo fmt --all --check"
 
-[tasks."test-unhappy"]
-description = "Run targeted unhappy path regressions"
-depends = ["compile-test-binaries"]
-run = "bash mise-tasks/p0-unhappy-tests"
+[tasks.lint]
+description = "Clippy on the whole workspace, warnings are errors, and vendor/ matches its patches"
+depends = ["pingora"]
+run = "cargo clippy --workspace --all-targets -- -D warnings"
 
-[tasks."test-modules-unit"]
-description = "Run all cdylib module and FFI boundary unit tests"
-depends = ["compile-test-binaries"]
-run = """
-cargo test --manifest-path crates/Cargo.toml \
-    -p ksbh-modules-abi \
-    -p ksbh-modules-sdk \
-    -p http_to_https \
-    -p oidc \
-    -p proof-of-work \
-    -p rate-limit \
-    -p robots-txt \
-    -- --test-threads=1
-"""
+[tasks.pingora]
+description = "Check that vendor/ is Pingora plus the patches in vendor/patches"
+run = "cargo xtask pingora"
 
-[tasks."test-modules-e2e"]
-description = "Run module-specific integration/e2e tests"
-depends = ["build-rust", "compile-test-binaries"]
-run = "bash mise-tasks/e2e-modules"
+[tasks."test:unit"]
+description = "Unit tests only"
+run = "cargo nextest run --workspace"
 
-[tasks."test-miri"]
-description = "Run Miri UB/leak detection on FFI boundary crates"
-run = "bash mise-tasks/test-miri"
+[tasks.audit]
+description = "Check dependencies against known vulnerabilities; exceptions are in .cargo/audit.toml"
+run = "cargo audit"
 
-[tasks."dynamic-modules-smoke"]
-description = "Run FFI dynamic module smoke tests"
-depends = ["compile-test-binaries"]
-run = "bash mise-tasks/dynamic-modules-smoke"
-
-[tasks."test-k8s"]
-description = "Run Kind and browser-backed Kubernetes e2e coverage"
-depends = ["compile-test-binaries"]
-run = "bash mise-tasks/e2e"
-
-[tasks."build-css"]
-description = "Build shared UI CSS and docs CSS"
-sources = [
-  "docs/deno.json",
-  "docs/scripts/build-css.ts",
-  "docs/css/base.css",
-  "docs/package.json",
-  "crates/ksbh-ui/static/css/shared.css",
-]
-outputs = [
-  "docs/static/css/style.css",
-  "crates/ksbh-ui/static/css/style.css",
-]
-run = "bash mise-tasks/build-css"
-
-[tasks."build-docs-site"]
-description = "Build the static docs site"
-depends = ["build-css"]
-sources = [
-  "docs/.config/dodeca.styx",
-  "docs/content/**/*.md",
-  "docs/data/**/*.yaml",
-  "docs/templates/**/*.html",
-  "docs/static/**/*",
-]
-outputs = ["docs/public/**/*"]
-run = "bash mise-tasks/build-docs-site"
-
-[tasks."build-helm-repo"]
-description = "Build the static Helm repository"
-depends = ["build-css"]
-sources = [
-  "charts/ksbh/Chart.yaml",
-  "charts/ksbh/values.yaml",
-  "charts/ksbh/crds/**/*.yaml",
-  "charts/ksbh/templates/**/*.yaml",
-  "charts/ksbh/templates/**/*.tpl",
-  "charts/ksbh/templates/**/*.txt",
-]
-outputs = [
-  "dist/helm-repo/index.yaml",
-  "dist/helm-repo/index.html",
-  "dist/helm-repo/css/style.css",
-]
-run = "bash mise-tasks/build-helm-repo"
-
-[tasks."build-docs-image"]
-description = "Build the docs image"
-depends = ["build-docs-site"]
-run = "bash mise-tasks/build-docs-site-image"
-
-[tasks."build-charts-image"]
-description = "Build the charts image"
-depends = ["build-helm-repo"]
-run = "bash mise-tasks/build-charts-site-image"
-
-[tasks."lint-helm"]
-description = "Lint the Helm chart"
-run = "bash mise-tasks/lint-helm-chart"
-
-[tasks."changelog"]
-description = "Regenerate CHANGELOG.md from git history using git-cliff"
-run = """
-git-cliff --output CHANGELOG.md
-"""
-
-[tasks."package-helm"]
-description = "Package the Helm chart"
-run = "bash mise-tasks/package-helm-chart"
-
-[tasks."bench:install-tools"]
-description = "Install vegeta + docker via mise (ksbh-bench is built locally via build-rust)"
-run = "mise install"
-
-[tasks."bench:upstream:build"]
-description = "Build the bench-upstream Docker image"
-run = "docker build -f bench/Dockerfile.upstream -t bench-upstream bench/"
-
-[tasks."bench:ksbh:build"]
-description = "Build the bench-ksbh Docker image from the prebuilt binary"
-run = """
-mkdir -p target/bench
-cp crates/target/debug/ksbh target/bench/ksbh
-cd target/bench && docker build -f ../../bench/Dockerfile.ksbh -t bench-ksbh .
-"""
-
-[tasks."bench:run-scenario"]
-description = "Run a single scenario against ksbh and nginx"
-usage = 'arg "<scenario>" help="Scenario ID"'
-run = "bash bench/run-scenario.sh \"${usage_scenario?}\""
-
-[tasks."bench:run-all"]
-description = "Run all 9 scenarios (speed + robustness) against ksbh and nginx"
-run = """
-set -euo pipefail
-for SCENARIO in \\
-    speed_small_c1 speed_small_c100 speed_large_c50 speed_tls_h2 speed_const_50krps \\
-    robust_slow_loris robust_upstream_kill robust_h2_streams robust_malformed; do
-  bash bench/run-scenario.sh "$SCENARIO"
-done
-"""
-
-[tasks."bench:aggregate"]
-description = "Aggregate bench/results/*.json → bench/report/bench.md"
-run = "bench/_ksbh-bench.sh aggregate --in bench/results --out bench/report"
-
-[tasks."bench:compare"]
-description = "Diff two bench runs: mise run bench:compare <old_sha> <new_sha>"
-usage = 'arg "<old>" help="Old SHA" arg "<new>" help="New SHA"'
-run = "bench/_ksbh-bench.sh compare --history=bench/history --old=${usage_old?} --new=${usage_new?}"
-
-[tasks."bench:trend"]
-description = "Generate docs/static/bench/index.html from bench/history/"
-run = "bench/_ksbh-bench.sh trend --history=bench/history --out=docs/static/bench/index.html"
-
-[tasks."bench:gate"]
-description = "Regression check vs parent commit (prints verdicts, exits 1 on REGRESSION)"
-run = """
-bench/_ksbh-bench.sh compare \\
-    --history=bench/history \\
-    --old=$(git rev-parse HEAD~1) \\
-    --new=$(git rev-parse HEAD) \\
-    --format=gate
-"""
-
-[tasks."bench:commit"]
-description = "Stage bench history + trend page for the current commit"
-run = """
-SHA=$(git rev-parse HEAD)
-bench/_ksbh-bench.sh aggregate --in bench/results --out bench/history/$SHA.json
-mise run bench:trend
-git add bench/history/$SHA.json docs/static/bench/index.html
-git status
-echo "Review the staged files, then: git commit -m 'bench: record results for $SHA' && git push"
-"""
-
-[tasks."bench:all"]
-description = "Full local bench: install, build upstream, build Rust, run ksbh+nginx, aggregate, trend"
-depends = [
-  "bench:install-tools",
-  "bench:upstream:build",
-  "build-rust",
-  "bench:run-all",
-  "bench:aggregate",
-  "bench:trend",
-]
-
-[tasks."bench:lint"]
-description = "Syntax-check bench shell scripts and the ksbh-bench crate"
-run = '''
-bash -n bench/run-scenario.sh
-cargo build --manifest-path crates/Cargo.toml -p ksbh-bench --bin ksbh-bench
-echo "All bench files passed syntax check"
+[tasks.drill]
+description = "Run the failure drills; optionally only the ones whose name contains this"
+usage = '''
+arg "[name]" help="Part of a drill name; all when omitted"
+flag "--group <group>" help="Only the drills that can run together, or the ones that must run alone"
 '''
+run = "cargo xtask drill ${usage_name:-} ${usage_group:+--group $usage_group}"
 
-[tasks."bench:micro"]
-description = "Run criterion microbenchmarks for ksbh-core hot-path functions"
-run = "cargo bench --manifest-path crates/Cargo.toml -p ksbh-core --bench hot_path"
-
-[tasks."bench:smoke:upstream"]
-description = "Build the bench-upstream image and exercise its endpoints"
-run = '''
-mise run bench:upstream:build
-docker run --rm -d --name bench-upstream-smoke -p 18080:8080 bench-upstream:latest >/dev/null
-sleep 1
-docker exec bench-upstream-smoke python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/healthz').read().decode())" | grep -q "^ok$"
-docker exec bench-upstream-smoke python -c "import urllib.request; print(len(urllib.request.urlopen('http://127.0.0.1:8080/?bytes=200').read()))" | grep -q "^200$"
-docker exec bench-upstream-smoke python -c "import urllib.request; print(len(urllib.request.urlopen('http://127.0.0.1:8080/?bytes=65536').read()))" | grep -q "^65536$"
-docker rm -f bench-upstream-smoke >/dev/null
-echo "Upstream smoke test passed"
+[tasks.lab]
+description = "Real applications behind ksbh in a local cluster: up, test or down"
+usage = '''
+arg "<action>" help="up, test or down"
+arg "[filter]" help="Only run checks whose name contains this"
 '''
+run = "cargo xtask lab ${usage_action} ${usage_filter:-}"
 
-[tasks."bench:smoke:render"]
-description = "Render a scenario via ksbh-bench and confirm the three outputs exist"
-run = '''
-SMOKE="$HOME/bench-smoke"
-rm -rf "$SMOKE/render" && mkdir -p "$SMOKE/render"
-bench/_ksbh-bench.sh render bench/scenarios/speed_small_c1.toml --out "$SMOKE/render" \\
-    --upstream-port 18080 --proxy-http-port 18081 --proxy-https-port 18082 \\
-    --proxy-internal-port 18083 --proxy-metrics-port 18084 --nginx-http-port 18085 \\
-    --cert-path /etc/bench/cert.pem --key-path /etc/bench/key.pem \\
-    --host-cert-path /tmp/cert.pem --host-key-path /tmp/key.pem
-for f in ksbh.yaml nginx.conf vegeta.targets; do
-  test -f "$SMOKE/render/$f" || { echo "missing: $f" >&2; exit 1; }
-done
-echo "Render smoke test passed"
-'''
+[tasks.publish]
+description = "Build and push the release, docs and charts images (used by CI)"
+run = "cargo xtask publish"
 
-[tasks."bench:smoke:synthetic"]
-description = "Test aggregate/compare/trend on synthetic data via ksbh-bench"
-run = '''
-SMOKE="$HOME/bench-smoke"
-mkdir -p "$SMOKE/results" "$SMOKE/report" "$SMOKE/history"
-cat > "$SMOKE/results/test_ksbh.json" <<'EOF'
-{"schema_version":"1","scenario":"speed_small_c1","proxy":"ksbh","git_sha":"aaaa","machine":{"cpus":4,"model":"x86_64","kernel":"1.0","hostname":"h"},"started_at":"2026-06-04T10:00:00Z","duration_s":30,"concurrency":100,"tls":false,"workload":{"method":"GET","path":"/","host":"bench.local","body_bytes":200},"results":{"rps":12345.6,"p50_ms":0.5,"p99_ms":1.2,"max_ms":12.0,"errors":{"5xx":0,"4xx":0,"connect_failed":0,"read_timeout":0},"bytes_proxied":2469134},"proxy_peak_rss_kb":12345,"proxy_metrics_snapshot":""}
-EOF
-cat > "$SMOKE/results/test_ksbh2.json" <<'EOF'
-{"schema_version":"1","scenario":"speed_small_c1","proxy":"ksbh","git_sha":"bbbb","machine":{"cpus":4,"model":"x86_64","kernel":"1.0","hostname":"h"},"started_at":"2026-06-04T11:00:00Z","duration_s":30,"concurrency":100,"tls":false,"workload":{"method":"GET","path":"/","host":"bench.local","body_bytes":200},"results":{"rps":11000.0,"p50_ms":0.6,"p99_ms":1.5,"max_ms":15.0,"errors":{"5xx":0,"4xx":0,"connect_failed":0,"read_timeout":0},"bytes_proxied":2200000},"proxy_peak_rss_kb":13000,"proxy_metrics_snapshot":""}
-EOF
-cp "$SMOKE/results/test_ksbh.json" "$SMOKE/history/aaaa.json"
-cp "$SMOKE/results/test_ksbh2.json" "$SMOKE/history/bbbb.json"
-bench/_ksbh-bench.sh aggregate --in "$SMOKE/results" --out "$SMOKE/report"
-bench/_ksbh-bench.sh compare --history="$SMOKE/history" --old=aaaa --new=bbbb --format=markdown
-bench/_ksbh-bench.sh trend --history="$SMOKE/history" --out="$SMOKE/index.html"
-echo "Synthetic smoke test passed"
-'''
+[tasks.clean]
+description = "Remove build output"
+run = "cargo clean"
 
-[tasks."bench:smoke"]
-description = "Full smoke test: lint, upstream, render, synthetic data"
-depends = ["bench:lint", "bench:smoke:upstream", "bench:smoke:render", "bench:smoke:synthetic"]
+[tasks."e2e:binary"]
+description = "Run the binary e2e lane (memory-only and Postgres storage)"
+run = "cargo xtask e2e binary"
+
+[tasks."e2e:authentik"]
+description = "Run the e2e lane against a real Authentik"
+run = "cargo xtask e2e authentik"
+
+[tasks."e2e:kind"]
+description = "Run the kind e2e lane (memory-only and Postgres storage)"
+run = "cargo xtask e2e kind"
+
+[tasks.bench]
+description = "Run the short load benchmark (about 30 seconds); optionally scenarios by name"
+usage = 'arg "[scenario]" help="Part of a scenario name from crates/xtask/bench/scenarios; the short CI set when omitted"'
+run = "cargo xtask bench ${usage_scenario:-}"
+
+[tasks."bench:full"]
+description = "Run the full load benchmark set, pinned and unpinned, with nginx for reference (about 10 minutes)"
+run = "cargo xtask bench --full"
+
+[tasks.crd]
+description = "Generate the ModuleConfiguration CRD into the Helm chart"
+run = "cargo xtask crd"
+
+[tasks.chart]
+description = "Lint the Helm chart and render it in both provider modes"
+run = "cargo xtask chart"
+
+[tasks.css]
+description = "Regenerate the docs and UI stylesheets from shared.css"
+run = "cargo xtask css"
+
+[tasks.docs]
+description = "Build the docs site into docs/public"
+run = "cargo xtask docs"
+
+[tasks."docs:serve"]
+description = "Serve the docs site with live reload"
+run = "cargo xtask docs --serve"
+
+[tasks.demo]
+description = "Run ksbh locally with the proof-of-work challenge in front of a test page"
+run = "cargo xtask demo"
+
+[tasks.image]
+description = "Build the release Docker image, tagged ksbh:local"
+run = "cargo xtask image"
+
+[tasks."kind:up"]
+description = "Create a kind cluster for manual testing, with its own kubeconfig"
+run = "cargo xtask kind up"
+
+[tasks."kind:down"]
+description = "Delete the manual-testing kind cluster"
+run = "cargo xtask kind down"
+
+[tasks.changelog]
+description = "Print the changelog for everything since the last tag"
+run = "cargo xtask changelog"
+
+[tasks.release]
+description = "Set the ksbh and chart version and regenerate CHANGELOG.md"
+usage = 'arg "<version>" help="New version, e.g. 0.2.0 or 0.2.0-beta.2"'
+run = "cargo xtask release ${usage_version}"
+
+[tasks."helm-repo"]
+description = "Build the static Helm repository into dist/helm-repo"
+run = "cargo xtask helm-repo"

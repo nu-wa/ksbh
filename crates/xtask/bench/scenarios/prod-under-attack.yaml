@@ -1,0 +1,40 @@
+# Real visitors on a protected website while bots probe for secrets. Only visitors are measured.
+name: prod-under-attack
+full: true
+rate: 500
+tls: bench.test
+script: under-attack.js
+provider:
+  certificates:
+    - name: bench
+      hosts: [bench.test, sso.test, challenge.test, nobody.test, down.test, broken.test]
+      certificate-chain: {file: CERT}
+      private-key: {file: KEY}
+  modules:
+    - name: limit
+      type: rate-limit
+      weight: 30
+      capabilities: [client, logging]
+      config:
+        limit: {literal: "1000000000"}
+        address_limit: {literal: "1000000000"}
+        network_limit: {literal: "1000000000"}
+    - name: scan
+      type: scanner
+      weight: 20
+      capabilities: [client, logging]
+    - name: pow
+      type: proof-of-work
+      weight: 10
+      capabilities: [storage, client, clock, logging]
+      config:
+        difficulty: {literal: "2"}
+        secret: {literal: bench-only-signing-key-0123456789abcdef}
+  ingresses:
+    - name: bench
+      host: bench.test
+      modules: [limit, scan, pow]
+      paths:
+        - path: /
+          type: prefix
+          target: {service: {host: 127.0.0.1, port: UPSTREAM}}

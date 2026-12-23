@@ -1,234 +1,288 @@
-pub type Certificate = (
-    ::std::sync::Arc<pingora_core::tls::pkey::PKey<pingora_core::tls::pkey::Private>>,
-    ::std::sync::Arc<Vec<pingora_core::tls::x509::X509>>,
-);
+use ::std::{cmp::Ordering, collections::HashMap, sync::Arc};
 
-#[derive(Debug, Clone)]
-pub struct Cert {
-    private_key: ::std::sync::Arc<pingora_core::tls::pkey::PKey<pingora_core::tls::pkey::Private>>,
-    certs: ::std::sync::Arc<Vec<pingora_core::tls::x509::X509>>,
-    domains: Vec<ksbh_types::KsbhStr>,
-    wildcards: Vec<ksbh_types::KsbhStr>,
+use openssl::asn1;
+
+use pingora_core::tls::{
+    error::ErrorStack,
+    pkey::{PKey, Private},
+    x509::X509,
+};
+
+use crate::{routing::HostMatch, runtime::SourceId};
+
+#[derive(Debug, thiserror::Error)]
+pub enum CertificateError {
+    #[error("empty certificate chain")]
+    EmptyCertificateChain,
+    #[error("cannot read the leaf public key")]
+    LeafPublicKey(#[source] ErrorStack),
+    #[error("private key does not match the leaf certificate")]
+    KeyMismatch,
+
+    #[error("invalid certificate pem")]
+    InvalidCertificatePem(#[source] ErrorStack),
+    #[error("invalid private key pem")]
+    InvalidPrivateKeyPem(#[source] ErrorStack),
+    #[error("invalid DNS SAN, cannot be empty")]
+    InvalidDnsSANEmpty,
+    #[error("invalid DNS SAN, too long")]
+    InvalidDnsSANTooLong,
+    #[error("invalid DNS SAN, label cannot be empty")]
+    InvalidDnsSANEmptyLabel,
+    #[error("invalid DNS SAN, label too long")]
+    InvalidDnsSANLabelTooLong,
+    #[error("invalid wildcard entry")]
+    InvalidWildcard,
+    #[error("invalid san label")]
+    InvalidDnsSANLabel,
+    #[error("invalid no dns san")]
+    NoDnsSan,
+    #[error("leaf certificate is not valid yet")]
+    LeafNotBefore,
+    #[error("leaf certificate is no longer valid")]
+    LeafNotAfter,
+    #[error("failed to create openssl time")]
+    FailedToCreateAsn1Time(#[source] ErrorStack),
+    #[error("failed to compare openssl time")]
+    FailedToCompareAsn1Time(#[source] ErrorStack),
+    #[error("host binding is invalid")]
+    InvalidHostBinding,
 }
 
-#[derive(Debug)]
-pub struct CertsRegistry {
-    // Sorted by secret_name
-    certs: scc::HashMap<ksbh_types::KsbhStr, ::std::sync::Arc<Cert>>,
-    // Sorted by domain/sni
-    certs_domains: scc::HashMap<::std::sync::Arc<str>, ::std::sync::Arc<Cert>>,
+#[derive(Clone)]
+pub enum CertificateMaterial {
+    Available {
+        private_key_pem: Vec<u8>,
+        certificate_chain_pem: Vec<u8>,
+    },
+    TemporarilyUnavailable,
+    ConfirmedAbsent,
 }
 
-#[derive(Debug)]
-pub struct CertsReader {
-    registry: ::std::sync::Arc<CertsRegistry>,
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CertificateId {
+    pub(crate) source: SourceId,
+    name: String,
 }
 
-#[derive(Debug, Clone)]
-pub struct CertsWriter {
-    registry: ::std::sync::Arc<CertsRegistry>,
+#[derive(Clone)]
+pub struct Certificate {
+    pub private_key: Arc<PKey<Private>>,
+    pub certificate_chain: Arc<[X509]>,
+    exact_sans: Arc<[String]>,
+    wildcard_sans: Arc<[String]>,
 }
 
-impl Default for CertsRegistry {
-    fn default() -> Self {
-        Self {
-            certs: scc::HashMap::new(),
-            certs_domains: scc::HashMap::new(),
+#[derive(Clone, Default)]
+pub struct Certificates {
+    exact_dns_names: HashMap<String, Arc<Certificate>>,
+    wildcard_dns_names: HashMap<String, Arc<Certificate>>,
+}
+
+#[derive(Clone)]
+pub struct CertificateDefinition {
+    pub id: CertificateId,
+    pub source_order: u64,
+    pub hosts: Vec<HostMatch>,
+    pub material: CertificateMaterial,
+}
+
+impl Certificate {
+    pub fn new(private_pem: &[u8], certificate_pem: &[u8]) -> Result<Self, CertificateError> {
+        let private_key = PKey::private_key_from_pem(private_pem)
+            .map_err(CertificateError::InvalidPrivateKeyPem)?;
+        let certificate_chain: Vec<X509> = X509::stack_from_pem(certificate_pem)
+            .map_err(CertificateError::InvalidCertificatePem)?;
+
+        if certificate_chain.is_empty() {
+            return Err(CertificateError::EmptyCertificateChain);
         }
-    }
-}
 
-pub fn extract_domains_from_cert(
-    certs: &[pingora_core::tls::x509::X509],
-) -> (Vec<ksbh_types::KsbhStr>, Vec<ksbh_types::KsbhStr>) {
-    let mut wildcards: Vec<ksbh_types::KsbhStr> = Vec::new();
-    let mut domains: Vec<ksbh_types::KsbhStr> = Vec::new();
+        let mut exact = Vec::new();
+        let mut wildcard = Vec::new();
 
-    if let Some(leaf) = certs.first()
-        && let Some(sans) = leaf.subject_alt_names()
-    {
-        for san in sans {
-            if let Some(dns_name) = san.dnsname() {
-                if dns_name.starts_with("*.") {
-                    wildcards.push(ksbh_types::KsbhStr::new(dns_name));
-                } else {
-                    domains.push(ksbh_types::KsbhStr::new(dns_name));
+        if let Some(leaf) = certificate_chain.first() {
+            if !private_key.public_eq(
+                leaf.public_key()
+                    .map_err(CertificateError::LeafPublicKey)?
+                    .as_ref(),
+            ) {
+                return Err(CertificateError::KeyMismatch);
+            }
+
+            let current_time = asn1::Asn1Time::days_from_now(0)
+                .map_err(CertificateError::FailedToCreateAsn1Time)?;
+
+            if leaf
+                .not_before()
+                .compare(&current_time)
+                .map_err(CertificateError::FailedToCompareAsn1Time)?
+                == Ordering::Greater
+            {
+                return Err(CertificateError::LeafNotBefore);
+            }
+
+            if leaf
+                .not_after()
+                .compare(&current_time)
+                .map_err(CertificateError::FailedToCompareAsn1Time)?
+                == Ordering::Less
+            {
+                return Err(CertificateError::LeafNotAfter);
+            }
+
+            if let Some(sans) = leaf.subject_alt_names() {
+                for san in sans {
+                    if let Some(dns_name) = san.dnsname() {
+                        let dns_name = dns_name.to_ascii_lowercase();
+                        let dns_name = match dns_name.strip_suffix('.') {
+                            Some(stripped) => stripped.to_string(),
+                            None => dns_name,
+                        };
+
+                        if dns_name.is_empty() {
+                            return Err(CertificateError::InvalidDnsSANEmpty);
+                        }
+
+                        if dns_name.len() > 253 {
+                            return Err(CertificateError::InvalidDnsSANTooLong);
+                        }
+
+                        if let Some(stripped_dns_name) = dns_name.strip_prefix("*.") {
+                            if stripped_dns_name.contains('*') {
+                                return Err(CertificateError::InvalidWildcard);
+                            }
+
+                            Self::validate_dns_name(stripped_dns_name)?;
+
+                            wildcard.push(stripped_dns_name.to_owned());
+                        } else {
+                            if dns_name.contains('*') {
+                                return Err(CertificateError::InvalidWildcard);
+                            }
+                            Self::validate_dns_name(&dns_name)?;
+
+                            exact.push(dns_name);
+                        }
+                    }
                 }
             }
         }
-    }
 
-    (domains, wildcards)
-}
-
-impl CertsRegistry {
-    pub fn create() -> (CertsReader, CertsWriter) {
-        let registry = ::std::sync::Arc::new(CertsRegistry::default());
-
-        (
-            CertsReader {
-                registry: registry.clone(),
-            },
-            CertsWriter { registry },
-        )
-    }
-
-    async fn add_cert(
-        &self,
-        name: &str,
-        private_key: pingora_core::tls::pkey::PKey<pingora_core::tls::pkey::Private>,
-        certs: Vec<pingora_core::tls::x509::X509>,
-        domains: Vec<ksbh_types::KsbhStr>,
-        wildcards: Vec<ksbh_types::KsbhStr>,
-    ) -> Result<(), Box<dyn ::std::error::Error>> {
-        let cert = ::std::sync::Arc::new(Cert {
-            private_key: ::std::sync::Arc::new(private_key),
-            certs: ::std::sync::Arc::new(certs),
-            domains,
-            wildcards,
-        });
-
-        self.certs
-            .upsert_async(ksbh_types::KsbhStr::new(name), cert.clone())
-            .await;
-
-        for domain in &cert.domains {
-            self.certs_domains
-                .upsert_async(::std::sync::Arc::from(domain.as_str()), cert.clone())
-                .await;
+        if exact.is_empty() && wildcard.is_empty() {
+            return Err(CertificateError::NoDnsSan);
         }
 
-        for wildcard in &cert.wildcards {
-            if wildcard.len() > 2 {
-                let suffix = &wildcard.as_str()[2..];
-                self.certs_domains
-                    .upsert_async(::std::sync::Arc::from(suffix), cert.clone())
-                    .await;
+        Ok(Self {
+            exact_sans: exact.into(),
+            wildcard_sans: wildcard.into(),
+            private_key: Arc::new(private_key),
+            certificate_chain: certificate_chain.into(),
+        })
+    }
+
+    pub fn can_serve(&self, host_match: &HostMatch) -> bool {
+        match host_match {
+            HostMatch::Exact(host) => {
+                if self.exact_sans.contains(host) {
+                    return true;
+                }
+
+                let Some((_, suffix)) = host.split_once('.') else {
+                    return false;
+                };
+
+                self.wildcard_sans.iter().any(|san| san == suffix)
+            }
+            HostMatch::Wildcard(suffix) => self.wildcard_sans.contains(suffix),
+            HostMatch::Any => false,
+        }
+    }
+    fn validate_dns_name(dns_name: &str) -> Result<(), CertificateError> {
+        for label in dns_name.split('.') {
+            let label = label.as_bytes();
+
+            if label.is_empty() {
+                return Err(CertificateError::InvalidDnsSANEmptyLabel);
+            }
+
+            if label.len() > 63 {
+                return Err(CertificateError::InvalidDnsSANLabelTooLong);
+            }
+
+            for (i, b) in label.iter().enumerate() {
+                if (i == 0 || i == label.len() - 1) && !b.is_ascii_alphanumeric() {
+                    return Err(CertificateError::InvalidDnsSANLabel);
+                }
+                if !(b.is_ascii_alphanumeric() || *b == b'-') {
+                    return Err(CertificateError::InvalidDnsSANLabel);
+                }
             }
         }
 
         Ok(())
     }
+}
 
-    fn delete_cert(&self, name: &str) {
-        self.certs.remove_sync(&ksbh_types::KsbhStr::new(name));
-    }
+impl Certificates {
+    pub fn new(
+        bindings: Vec<(Arc<Certificate>, Vec<HostMatch>)>,
+    ) -> Result<Self, CertificateError> {
+        let mut exact_dns_names = HashMap::new();
+        let mut wildcard_dns_names = HashMap::new();
 
-    async fn get_cert(&self, domain_name: &str) -> Option<Certificate> {
-        if let Some(cert) = self.certs_domains.get_async(domain_name).await {
-            return Some((cert.private_key.clone(), cert.certs.clone()));
-        }
-
-        if let Some(pos) = domain_name.find('.') {
-            let parent = &domain_name[pos + 1..];
-
-            if let Some(cert) = self.certs_domains.get_async(parent).await {
-                return Some((cert.private_key.clone(), cert.certs.clone()));
-            }
-        }
-
-        let mut best: Option<(::std::sync::Arc<Cert>, usize)> = None;
-
-        let mut it = self.certs.begin_async().await;
-
-        while let Some(cert) = it {
-            if cert
-                .domains
-                .iter()
-                .any(|domain| domain.as_str() == domain_name)
-            {
-                return Some((cert.private_key.clone(), cert.certs.clone()));
-            }
-
-            for wc_domain in &cert.wildcards {
-                if wc_domain.len() <= 2 {
+        for (cert, hosts) in bindings {
+            for host in hosts {
+                // Uncovered hosts are warned about when the certificate is
+                // stored. They are skipped here, not indexed.
+                if !cert.can_serve(&host) {
                     continue;
                 }
-                let suffix = &wc_domain.as_str()[2..];
-                if domain_name.ends_with(suffix) && domain_name.len() > suffix.len() {
-                    match &best {
-                        Some((_, best_len)) if *best_len >= suffix.len() => {}
-                        _ => best = Some((cert.get().clone(), suffix.len())),
+
+                match host {
+                    HostMatch::Exact(name) => {
+                        exact_dns_names.entry(name).or_insert(cert.clone());
+                    }
+                    HostMatch::Wildcard(suffix) => {
+                        wildcard_dns_names.entry(suffix).or_insert(cert.clone());
+                    }
+                    HostMatch::Any => {
+                        return Err(CertificateError::InvalidHostBinding);
                     }
                 }
             }
-
-            it = cert.next_async().await;
         }
 
-        best.map(|(c, _)| (c.private_key.clone(), c.certs.clone()))
+        Ok(Self {
+            exact_dns_names,
+            wildcard_dns_names,
+        })
+    }
+
+    /// Returns the certificate for an SNI name. A malformed name is an error;
+    /// a well-formed name with no binding is `Ok(None)`.
+    pub fn find(&self, sni: &str) -> Result<Option<Arc<Certificate>>, CertificateError> {
+        let sni = sni.to_ascii_lowercase();
+
+        let sni = match sni.strip_suffix('.') {
+            Some(sni) => sni,
+            None => &sni,
+        };
+
+        Certificate::validate_dns_name(sni)?;
+
+        Ok(match self.exact_dns_names.get(sni) {
+            Some(cert) => Some(cert.clone()),
+            None => match sni.split_once('.') {
+                Some((_, split_sni)) => self.wildcard_dns_names.get(split_sni).cloned(),
+                None => None,
+            },
+        })
     }
 }
 
-impl CertsWriter {
-    pub async fn add_cert(
-        &self,
-        name: &str,
-        private_key: pingora_core::tls::pkey::PKey<pingora_core::tls::pkey::Private>,
-        certs: Vec<pingora_core::tls::x509::X509>,
-        domains: Vec<ksbh_types::KsbhStr>,
-        wildcards: Vec<ksbh_types::KsbhStr>,
-    ) -> Result<(), Box<dyn ::std::error::Error>> {
-        self.registry
-            .add_cert(name, private_key, certs, domains, wildcards)
-            .await
+impl CertificateId {
+    pub fn new(source: SourceId, name: String) -> Self {
+        Self { source, name }
     }
-
-    pub fn delete_cert(&self, name: &str) {
-        self.registry.delete_cert(name);
-    }
-}
-
-impl CertsReader {
-    pub async fn get_cert(&self, name: &str) -> Option<Certificate> {
-        self.registry.get_cert(name).await
-    }
-}
-
-impl From<&::std::sync::Arc<CertsRegistry>> for CertsReader {
-    fn from(value: &::std::sync::Arc<CertsRegistry>) -> Self {
-        Self {
-            registry: ::std::sync::Arc::clone(value),
-        }
-    }
-}
-
-impl From<&::std::sync::Arc<CertsRegistry>> for CertsWriter {
-    fn from(value: &::std::sync::Arc<CertsRegistry>) -> Self {
-        Self {
-            registry: ::std::sync::Arc::clone(value),
-        }
-    }
-}
-
-/// Loads a PEM-encoded cert chain + private key into the certs registry.
-///
-/// `name` is the identifier under which the cert will be registered (typically
-/// the ingress name in the file provider or the secret name in the kubernetes
-/// provider). `cert_pem` and `key_pem` are the raw PEM bytes.
-///
-/// Returns an error if the key or cert chain cannot be parsed, or if the
-/// certificate chain contains no DNS SANs.
-pub async fn load_pem_into_registry(
-    certs_writer: &CertsWriter,
-    name: &str,
-    cert_pem: &[u8],
-    key_pem: &[u8],
-) -> Result<(), Box<dyn ::std::error::Error>> {
-    let private_key = pingora_core::tls::pkey::PKey::private_key_from_pem(key_pem)?;
-
-    let cert_chain = pingora_core::tls::x509::X509::stack_from_pem(cert_pem)?;
-
-    let (domains, wildcards) = extract_domains_from_cert(&cert_chain);
-    if domains.is_empty() && wildcards.is_empty() {
-        return Err("No SAN DNS names".into());
-    }
-
-    certs_writer
-        .add_cert(name, private_key, cert_chain, domains, wildcards)
-        .await?;
-
-    tracing::info!("added cert for {}", name);
-
-    Ok(())
 }

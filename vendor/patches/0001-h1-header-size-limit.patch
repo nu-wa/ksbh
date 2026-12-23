@@ -1,0 +1,196 @@
+Upstream: https://github.com/cloudflare/pingora/pull/1218
+Adds HttpServerOptions::h1_header_size_limit. Adapted to 0.9.1, which has no h1_header_count_limit.
+
+--- a/pingora-core/src/apps/mod.rs	2026-12-18 04:35:06.271520920 +0100
++++ b/pingora-core/src/apps/mod.rs	2026-12-18 04:35:32.391520637 +0100
+@@ -84,6 +84,16 @@
+     /// Unlike nginx, the default behavior here is _no limit_.
+     pub keepalive_request_limit: Option<u32>,
+ 
++    /// Maximum size in bytes of an HTTP/1 request head: the request line, the header fields
++    /// and the blank line that ends them. A larger head is rejected before it is processed.
++    ///
++    /// A value replaces the built-in limit, so it can raise the limit as well as lower it.
++    /// `Some(0)` rejects every request. HTTP/2 is not covered: its header list is bounded by
++    /// `H2Options::max_header_list_size`.
++    ///
++    /// Default: `None`, which keeps the built-in limit of 1 MiB - 1.
++    pub h1_header_size_limit: Option<usize>,
++
+     /// If set, close a downstream HTTP/2 connection that has been idle
+     /// for this duration.
+     ///
+@@ -356,10 +366,20 @@
+                 self.server_options()
+                     .and_then(|opts| opts.keepalive_request_limit),
+             );
++            let h1_header_size_limit = self
++                .server_options()
++                .and_then(|opts| opts.h1_header_size_limit);
++            if let Some(limit) = h1_header_size_limit {
++                session.set_h1_header_size_limit(limit);
++            }
+ 
+             let mut result = self.process_new_http(session, shutdown).await;
+             while let Some((stream, persistent_settings)) = result.map(|r| r.consume()) {
+                 let mut session = ServerSession::new_http1(stream);
++                // Keepalive reuse creates a fresh session, so reapply the listener's limit.
++                if let Some(limit) = h1_header_size_limit {
++                    session.set_h1_header_size_limit(limit);
++                }
+                 if let Some(persistent_settings) = persistent_settings {
+                     persistent_settings.apply_to_session(&mut session);
+                 }
+--- a/pingora-core/src/protocols/http/server.rs	2026-12-18 04:35:06.283520919 +0100
++++ b/pingora-core/src/protocols/http/server.rs	2026-12-18 04:35:32.391520637 +0100
+@@ -407,6 +407,15 @@
+         }
+     }
+ 
++    /// Set the maximum size in bytes of an HTTP/1 request head.
++    ///
++    /// This is a no-op for non-HTTP/1 sessions.
++    pub fn set_h1_header_size_limit(&mut self, limit: usize) {
++        if let Self::H1(session) = self {
++            session.set_header_size_limit(limit);
++        }
++    }
++
+     /// Gets the downstream write timeout if set.
+     pub fn get_write_timeout(&self) -> Option<Duration> {
+         match self {
+--- a/pingora-core/src/protocols/http/v1/server.rs	2026-12-18 04:35:06.287520919 +0100
++++ b/pingora-core/src/protocols/http/v1/server.rs	2026-12-18 04:35:58.171520475 +0100
+@@ -144,6 +144,8 @@
+     /// Defaults to false. Can be enabled via [`set_pipelining_enabled`](Self::set_pipelining_enabled).
+     /// See [`Self::set_pipelining_enabled`] for RFC 9112 §9.3.2 semantics.
+     pipelining_enabled: bool,
++    /// Maximum size in bytes of the HTTP/1 request head.
++    header_size_limit: usize,
+     /// Pipelined bytes from the previous request on the same keep-alive connection,
+     /// to be parsed as the start of this session's request. Consumed on the first
+     /// call to [`Self::read_request`]. Set via [`Self::set_pipelined_prefix`] after
+@@ -204,6 +206,7 @@
+             abort_on_close: true,
+             proxy_tasks_enabled: false,
+             pipelining_enabled: false,
++            header_size_limit: MAX_HEADER_SIZE,
+             pipelined_prefix: None,
+             pipelined_idle_bytes_stashed: false,
+         }
+@@ -305,13 +308,15 @@
+         let mut skip_next_read = already_read != 0;
+         let mut detached_suffix = None;
+         loop {
+-            if already_read > MAX_HEADER_SIZE {
+-                /* NOTE: this check only blocks second read. The first large read is allowed
+-                since the buf is already allocated. The goal is to avoid slowly bloating
+-                this buffer */
++            /* NOTE: this check only blocks second read. The first large read is allowed
++            since the buf is already allocated. The goal is to avoid slowly bloating
++            this buffer. A complete header from that read is checked once parsed. A pipelined
++            prefix not yet parsed is skipped: it may hold a body and later requests beyond
++            this head, so its length is not a head size. */
++            if !skip_next_read && already_read > self.header_size_limit {
+                 return Error::e_explain(
+                     InvalidHTTPHeader,
+-                    format!("Request header larger than {MAX_HEADER_SIZE}"),
++                    format!("Request header larger than {}", self.header_size_limit),
+                 );
+             }
+ 
+@@ -336,6 +341,12 @@
+                 let parsed = parse_req_buffer(&mut req, &buf);
+                 match parsed {
+                     HeaderParseState::Complete(s) => {
++                        if s > self.header_size_limit {
++                            return Error::e_explain(
++                                InvalidHTTPHeader,
++                                format!("Request header larger than {}", self.header_size_limit),
++                            );
++                        }
+                         self.raw_header = Some(BufRef(0, s));
+ 
+                         // We have the header name and values we parsed to be just 0 copy Bytes
+@@ -1015,6 +1026,14 @@
+         self.pipelining_enabled = enabled;
+     }
+ 
++    /// Set the maximum size in bytes of the request head: the request line, the header fields
++    /// and the blank line that ends them. A larger request head fails `read_request` with
++    /// `InvalidHTTPHeader`. The size is measured after illegal bytes in the request target
++    /// are percent-escaped. The default is 1 MiB - 1.
++    pub fn set_header_size_limit(&mut self, limit: usize) {
++        self.header_size_limit = limit;
++    }
++
+     /// Set pipelined bytes to be parsed as the start of this session's request.
+     ///
+     /// Called by the proxy layer when continuing a keep-alive connection whose
+@@ -1869,6 +1888,66 @@
+     }
+ 
+     #[tokio::test]
++    async fn header_size_limit() {
++        let input = b"GET / HTTP/1.1\r\nHost: pingora.org\r\nX-Pad: 0123456789\r\n\r\n";
++
++        // the whole head within the limit
++        let mock_io = Builder::new().read(&input[..]).build();
++        let mut session = HttpSession::new(Box::new(mock_io));
++        session.set_header_size_limit(input.len());
++        session.read_request().await.unwrap();
++        assert_eq!(session.req_header().headers["x-pad"], "0123456789");
++
++        // one byte over, complete in a single read
++        let mock_io = Builder::new().read(&input[..]).build();
++        let mut session = HttpSession::new(Box::new(mock_io));
++        session.set_header_size_limit(input.len() - 1);
++        let error = session.read_request().await.unwrap_err();
++        assert_eq!(error.etype(), &InvalidHTTPHeader);
++        assert!(error.to_string().contains("larger than"));
++
++        // over the limit before the head is complete: refused without another read
++        let mock_io = Builder::new().read(&input[..20]).build();
++        let mut session = HttpSession::new(Box::new(mock_io));
++        session.set_header_size_limit(10);
++        let error = session.read_request().await.unwrap_err();
++        assert_eq!(error.etype(), &InvalidHTTPHeader);
++        assert!(error.to_string().contains("larger than"));
++    }
++
++    #[tokio::test]
++    async fn header_size_limit_counts_only_the_head_of_a_pipelined_prefix() {
++        let head = b"POST /b HTTP/1.1\r\nHost: pingora.org\r\nContent-Length: 64\r\n\r\n";
++        let mut prefix = BytesMut::from(&head[..]);
++        prefix.extend_from_slice(&[b'x'; 64]);
++        prefix.extend_from_slice(b"GET /c HTTP/1.1\r\nHost: pingora.org\r\n\r\n");
++
++        // the prefix is over the limit, its first head is not
++        let mock_io = Builder::new().build();
++        let mut session = HttpSession::new(Box::new(mock_io));
++        session.set_header_size_limit(head.len());
++        session.set_pipelined_prefix(prefix.clone());
++        session.read_request().await.unwrap().unwrap();
++        assert_eq!(session.req_header().uri.path(), "/b");
++
++        // a head in the prefix over the limit is still refused
++        let mock_io = Builder::new().build();
++        let mut session = HttpSession::new(Box::new(mock_io));
++        session.set_header_size_limit(head.len() - 1);
++        session.set_pipelined_prefix(prefix);
++        let error = session.read_request().await.unwrap_err();
++        assert_eq!(error.etype(), &InvalidHTTPHeader);
++
++        // a partial head in the prefix over the limit is refused before the next read
++        let mock_io = Builder::new().build();
++        let mut session = HttpSession::new(Box::new(mock_io));
++        session.set_header_size_limit(10);
++        session.set_pipelined_prefix(BytesMut::from(&head[..20]));
++        let error = session.read_request().await.unwrap_err();
++        assert_eq!(error.etype(), &InvalidHTTPHeader);
++    }
++
++    #[tokio::test]
+     async fn read_basic() {
+         init_log();
+         let input = b"GET / HTTP/1.1\r\n\r\n";

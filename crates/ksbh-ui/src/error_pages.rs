@@ -4,59 +4,71 @@ struct ErrorTemplate<'a> {
     inline_css: &'a str,
     status_code: &'a str,
     title: &'a str,
+    message: &'a str,
+    method: &'a str,
+    path: &'a str,
+    host: &'a str,
+    origin_failure: Option<&'static str>,
 }
 
-fn error_template_metadata(page: &str) -> Option<(&'static str, &'static str)> {
-    match page {
+/// `path` must not include the query string: it can carry tokens, and the page shows it.
+pub fn render_error_page_html(page: &str, method: &str, path: &str, host: &str) -> Option<String> {
+    let (title, message) = match page {
         "400" => Some((
             "Bad Request",
-            "The request could not be parsed or accepted by the static content app.",
+            "The server could not understand this request. Check the address and try again.",
         )),
-        "401" => Some((
-            "Unauthorized",
-            "Authentication is required before this resource can be returned.",
-        )),
-        "403" => Some((
-            "Forbidden",
-            "The request was understood, but this resource is not available to the current client.",
-        )),
+        "401" => Some(("Unauthorized", "You need to sign in to see this page.")),
+        "403" => Some(("Forbidden", "You do not have access to this page.")),
         "404" => Some((
             "Not Found",
-            "No static asset or matching page was found for this request path.",
+            "There is nothing at this address. It may have moved, or the link is wrong.",
         )),
         "405" => Some((
             "Method Not Allowed",
-            "This static endpoint only accepts GET and HEAD requests.",
+            "This address does not accept this kind of request.",
         )),
         "500" => Some((
             "Internal Server Error",
-            "The static content app failed while preparing a response.",
+            "Something went wrong on the server. Try again in a moment.",
         )),
         "502" => Some((
             "Bad Gateway",
-            "The proxy could not get a valid upstream response for this request.",
+            "The server behind this site did not give a valid answer. Try again in a moment.",
+        )),
+        "429" => Some((
+            "Too Many Requests",
+            "You sent a lot of requests in a short time. Wait a moment, then try again.",
+        )),
+        "503" => Some((
+            "Service Unavailable",
+            "This site cannot take requests right now. Try again in a moment.",
+        )),
+        "504" => Some((
+            "Gateway Timeout",
+            "The server behind this site took too long to answer. Try again in a moment.",
         )),
         _ => {
             let status = page.parse::<u16>().ok()?;
-            if (400..=599).contains(&status) {
-                Some((
-                    "Upstream Error",
-                    "The upstream returned an error response without a response body.",
-                ))
-            } else {
-                None
+            if !(400..=599).contains(&status) {
+                return None;
             }
+            Some(("Request Failed", "This request could not be completed."))
         }
-    }
-}
-
-pub fn render_error_page_html(page: &str) -> Option<String> {
-    let (title, message) = error_template_metadata(page)?;
-    let _ = message;
+    }?;
     askama::Template::render(&ErrorTemplate {
-        inline_css: crate::SHARED_CSS,
+        inline_css: crate::PAGE_CSS,
         status_code: page,
         title,
+        message,
+        method,
+        path,
+        host,
+        origin_failure: match page {
+            "502" => Some("no valid answer"),
+            "504" => Some("timed out"),
+            _ => None,
+        },
     })
     .ok()
 }

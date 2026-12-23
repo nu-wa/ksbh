@@ -76,8 +76,15 @@ Resolve the PVC name for writable app data.
 {{- end }}
 
 {{/*
-Resolve the internal listener port from the configured listen address.
+Resolve the ConfigMap name that holds ksbh.yaml and, in file mode, provider.yaml.
 */}}
-{{- define "ksbh.internalPort" -}}
-{{- splitList ":" .Values.app.listenAddresses.internal | last -}}
+{{- define "ksbh.configMapName" -}}
+{{- printf "%s-config" (include "ksbh.fullname" .) }}
+{{- end }}
+
+{{/*
+Resolve the Secret name that stores the Postgres URL.
+*/}}
+{{- define "ksbh.postgresUrlSecretName" -}}
+{{- default (printf "%s-postgres-url" (include "ksbh.fullname" .)) .Values.app.postgresUrlSecret.name }}
 {{- end }}

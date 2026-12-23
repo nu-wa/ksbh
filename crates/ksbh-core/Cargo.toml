@@ -7,63 +7,62 @@ edition = "2024"
 name = "ksbh_core"
 path = "src/lib.rs"
 
-[[bin]]
-name = "generate_crd"
-path = "src/bin/generate_crd.rs"
-
-[[bench]]
-name = "hot_path"
-harness = false
-
-[[test]]
-name = "dynamic_modules_smoke"
-harness = true
+[lints]
+workspace = true
 
 [dependencies]
 pingora = { workspace = true, features = ["proxy"] }
 pingora-core = { workspace = true }
-pingora-http = { workspace = true }
 pingora-proxy = { workspace = true }
-lazy_static = "1.5.0"
-libloading = { workspace = true }
-log = "0.4"
-notify = { workspace = true }
-prometheus = "0.13.4"
-prometheus-static-metric = "0.5.1"
-serde_yaml_bw = "2.4.1"
+prometheus = { version = "0.14.0", default-features = false }
 tokio = { workspace = true }
-walkdir = "2.5.0"
-psl = { workspace = true }
+openssl = { workspace = true }
+humantime-serde = { workspace = true }
+# Used by the code `kube::CustomResource` generates.
+serde_json = { workspace = true }
+rand = { workspace = true }
+arc-swap = { workspace = true }
 
 # KSBH
-ksbh-types = { workspace = true }
-ksbh-ui = { path = "../ksbh-ui" }
-ksbh-modules-abi = { workspace = true }
+ksbh-ui = { workspace = true }
+ksbh-modules-runtime = { workspace = true }
 
 # Workspace
 async-trait = { workspace = true }
 base64 = { workspace = true }
 bytes = { workspace = true }
-hashbrown = { workspace = true }
 http = { workspace = true }
 ipnet = { workspace = true }
-redis = { workspace = true, features = ["connection-manager"] }
+cap-std = "4"
+deadpool-postgres = { workspace = true }
+postgres-openssl = { workspace = true }
+tokio-postgres = { workspace = true }
 rmp-serde = { workspace = true }
-scc = { workspace = true }
+dashmap = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
-smol_str = { workspace = true }
 tracing = { workspace = true }
-tracing-appender = { workspace = true }
-tracing-subscriber = { workspace = true }
 uuid = { workspace = true }
 urlencoding = { workspace = true }
-anyhow = { workspace = true }
+form_urlencoded = "1.2.3"
 thiserror = { workspace = true }
 blake3 = { workspace = true }
+rcgen = "0.14.9"
+
+mime_guess = "2.0.5"
+httpdate = "1.0.3"
+wasmtime = { workspace = true }
+wasmtime-wasi = { workspace = true }
+wasmtime-wasi-io = { workspace = true }
+reqwest = { workspace = true, features = ["default-tls"] }
+maxminddb = "0.34.0"
+futures-util = { workspace = true }
+sha2 = { workspace = true }
 
 [dependencies.config]
 workspace = true
+
+[dependencies.aes-gcm]
+version = "0.10.3"
 
 [dependencies.cookie]
 version = "0.18.1"
@@ -76,20 +75,16 @@ workspace = true
 [dependencies.kube]
 workspace = true
 
-[dependencies.redis-test]
-version = "1.0.1"
-optional = true
-
 [dependencies.schemars]
 workspace = true
 
 [dev-dependencies]
 ksbh-core = { path = ".", features = ["test-util"] }
-ksbh-types = { path = "../ksbh-types/", features = ["test-util"] }
-testfile = { workspace = true }
-tokio-test = "0.4.4"
-proptest = { workspace = true }
-criterion = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+testcontainers = "0.29.2"
+tempfile = "3"
+# For the `crd` example and the test that compares its output.
+serde_yaml_bw = "2.4.1"
 
 [features]
-test-util = ["redis-test", "ksbh-types/test-util"]
+test-util = []

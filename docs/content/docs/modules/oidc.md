@@ -1,327 +1,96 @@
----
-title: OIDC Authentication Module
-description: Learn how to configure OpenID Connect authentication
----
++++
+title = "OIDC Authentication Module"
+weight = 70
+[extra]
+description = "Require sign-in with OpenID Connect"
++++
 
 # OIDC Authentication Module
 
-The OIDC (OpenID Connect) module provides authentication using OpenID Connect protocol. It implements the standard Authorization Code flow with PKCE (Proof Key for Code Exchange) for secure authentication.
+Requires users to sign in with an OpenID Connect provider before their requests reach the backend. Uses the authorization code flow with PKCE and discovers the provider's endpoints from the issuer URL.
 
-## Purpose and Behavior
+## Who can sign in
 
-The OIDC module:
+This module only checks that a visitor signed in. It does not check who they are. **Anyone your provider lets sign in to this client gets through.**
 
-1. **Redirects unauthenticated users** - Sends them to the OIDC provider for login
-2. **Handles callback** - Processes the authorization code returned by the provider
-3. **Exchanges tokens** - Exchanges code for tokens (ID token, refresh token)
-4. **Manages sessions** - Creates and maintains authenticated sessions
-5. **Supports refresh tokens** - Optionally refreshes expired access tokens
+Restrict access at the provider, for example by binding the application to a group in Authentik or requiring a role in Keycloak. Be careful with a public provider such as Google: unless the client is limited to your organization, anyone with an account there can reach your backend.
 
-### Authentication Flow
+## Configuration
 
-Unauthenticated requests redirect to OIDC provider. Provider redirects back with code. Code exchanged for tokens, session cookie set, request proceeds.
+| Key | Default | Meaning |
+|---|---|---|
+| `issuer_url` | required | The provider's issuer URL. Must be reachable from KSBH |
+| `client_id` | required | OAuth client ID |
+| `client_secret` | required | OAuth client secret |
+| `session_ttl_seconds` | `3600` | How long a sign-in lasts at most. It also ends with the KSBH session, see below |
+| `enable_refresh` | `false` | Ask the provider for a refresh token (the `offline_access` scope) and use it to extend an expired sign-in without sending the user to the provider |
+| `allow-private-networks` | `false` | Allow the issuer to resolve to a private or loopback address. Needed for a provider on your LAN or in your cluster |
+| `allowed-hosts` | any | Comma-separated hosts this module may make requests to |
 
-### Authorization Code Flow with PKCE
+The issuer and its endpoints must be served over HTTPS.
 
-Standard OIDC flow with PKCE for security. PKCE prevents authorization code interception attacks.
+## Redirect URI
 
-## Configuration Options
+Register this with your provider:
 
-The OIDC module supports the following configuration options:
-
-| Option | Type | Required | Default | Description |
-|--------|------|----------|---------|-------------|
-| `issuer_url` | string | Yes | - | OIDC provider's issuer URL |
-| `client_id` | string | Yes | - | Client ID registered with OIDC provider |
-| `client_secret` | string | Yes | - | Client secret for the application |
-| `session_ttl_seconds` | string | No | `"3600"` | Session lifetime in seconds |
-| `enable_refresh` | string | No | `"false"` | Enable refresh token support |
-| `modules_internal_path` | string | No | `"/_ksbh_internal"` | Internal path for callbacks |
-
-### issuer_url
-
-The `issuer_url` is the base URL of your OIDC provider:
-
-- **Type**: String (required)
-- **Format**: Full URL (e.g., `https://auth.example.com`)
-
-The module performs OIDC Discovery at this URL to fetch:
-- Authorization endpoint
-- Token endpoint
-- JWKS (JSON Web Key Set) for token verification
-
-### client_id
-
-The `client_id` identifies your application to the OIDC provider:
-
-- **Type**: String (required)
-- Register your application with the OIDC provider to get this value
-
-### client_secret
-
-The `client_secret` authenticates your application to the OIDC provider:
-
-- **Type**: String (required)
-- **Security**: Store in a Kubernetes Secret or environment variable
-
-### session_ttl_seconds
-
-The `session_ttl_seconds` sets how long the session remains valid:
-
-- **Type**: String (parsed as integer)
-- **Default**: `"3600"` (1 hour)
-- **Range**: Any positive integer
-
-### enable_refresh
-
-The `enable_refresh` option enables automatic token refresh:
-
-- **Type**: String (`"true"` or `"false"`)
-- **Default**: `"false"`
-
-When enabled:
-1. When session is about to expire, module attempts refresh
-2. Uses the refresh token to get new access token
-3. If refresh fails, redirects to login
-
-### modules_internal_path
-
-The `modules_internal_path` sets the callback path prefix:
-
-- **Type**: String
-- **Default**: `"/_ksbh_internal"`
-- The OIDC callback will be at `/{modules_internal_path}/oidc`
-
-## Callback Path
-
-The module exposes an internal endpoint for OIDC callbacks:
-
-```
-/_ksbh_internal/oidc
+```text
+https://<host>/_ksbh/modules/<module-name>/callback
 ```
 
-This handles the OAuth2/OIDC callback with:
-- `code`: Authorization code from provider
-- `state`: CSRF protection token
+`<module-name>` is the name of the module instance, and `/_ksbh/modules/` is `modules.callback_path`.
 
-## Kubernetes Secret Reference
+## File provider
 
-In Kubernetes deployments, sensitive values like `client_secret` should be stored in Secrets:
+```yaml
+modules:
+  - name: sso
+    type: oidc
+    weight: 30
+    capabilities: [storage, outbound-http, clock, secure-random, logging]
+    config:
+      issuer_url:
+        literal: https://id.example.com
+      client_id:
+        literal: ksbh
+      client_secret:
+        file: /run/secrets/oidc-client-secret
+```
 
-### Creating the Secret
+## Kubernetes
 
 ```yaml
 apiVersion: v1
 kind: Secret
 metadata:
-  name: oidc-credentials
-type: Opaque
+  name: ksbh-oidc
+  namespace: ksbh
 stringData:
-  client_id: "ksbh-proxy"
-  client_secret: "your-client-secret"
-```
-
-### Referencing in ModuleConfiguration
-
-```yaml
+  client_secret: "..."
+---
 apiVersion: modules.ksbh.rs/v1
 kind: ModuleConfiguration
 metadata:
-  name: oidc-auth
+  name: sso
 spec:
-  name: oidc-auth
-  type: OIDC
-  weight: 50
-  global: false
+  type: oidc
+  weight: 30
+  capabilities: [storage, outbound-http, clock, secure-random, logging]
   secretRef:
-    name: oidc-credentials
-```
-
-The module will automatically load `client_id` and `client_secret` from the referenced secret.
-You can also set keys inline via `spec.config`, but `secretRef` is recommended for credentials.
-
-## Example YAML Configuration
-
-### File-Based Configuration
-
-```yaml
-modules:
-  - name: oidc-auth
-    type: OIDC
-    weight: 50
-    global: false
-    config:
-      issuer_url: "https://accounts.google.com"
-      client_id: "your-client-id"
-      client_secret: "$OIDC_CLIENT_SECRET"
-      session_ttl_seconds: "3600"
-      enable_refresh: "false"
-
-ingresses:
-  - name: protected-app
-    host: app.example.com
-    modules:
-      - oidc-auth
-    paths:
-      - path: /
-        type: prefix
-        backend: service
-        service:
-          name: web-backend
-          port: 80
-```
-
-### Kubernetes Configuration
-
-First, create a Secret with credentials:
-
-```yaml
-apiVersion: v1
-kind: Secret
-metadata:
-  name: oidc-credentials
-type: Opaque
-stringData:
-  client_id: "ksbh-proxy"
-  client_secret: "your-client-secret-value"
-```
-
-Then create the `ModuleConfiguration`:
-
-```yaml
-apiVersion: modules.ksbh.rs/v1
-kind: ModuleConfiguration
-metadata:
-  name: oidc-auth
-spec:
-  name: oidc-auth
-  type: OIDC
-  global: false
-  secretRef:
-    name: oidc-credentials
-```
-
-Finally, reference in your ingress:
-
-```yaml
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: protected-app
-  annotations:
-    modules.ksbh.rs/modules: "oidc-auth"
-spec:
-  ingressClassName: ksbh
-  rules:
-    - host: app.example.com
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: web-backend
-                port:
-                  number: 80
-```
-
-### With Token Refresh
-
-```yaml
-modules:
-  - name: oidc-auth-with-refresh
-    type: OIDC
-    weight: 50
-    global: false
-    config:
-      issuer_url: "https://auth.example.com"
-      client_id: "ksbh-proxy"
-      client_secret: "$OIDC_CLIENT_SECRET"
-      session_ttl_seconds: "7200"
-      enable_refresh: "true"
-```
-
-## Module Properties
-
-- **Type Code**: `OIDC` (exact casing required for Kubernetes)
-- **Weight**: explicit per module instance
-- **Requires Proper Request**: Yes
-- **Requires Body**: No
-- **Flow State TTL**: 5 minutes (flow must complete within this time)
-
-## Session Management
-
-Sessions stored in Redis. Cookie contains session ID. TTL per `session_ttl_seconds`.
-
-## Common Use Cases
-
-### Protecting Internal Applications
-
-```yaml
-modules:
-  - name: corporate-oidc
-    type: OIDC
-    weight: 50
-    global: false
-    config:
-      issuer_url: "https://sso.company.com"
-      client_id: "internal-apps"
-      client_secret: "$OIDC_SECRET"
-      session_ttl_seconds: "28800"  # 8 hours
-
-ingresses:
-  - name: internal-tool
-    host: tool.internal.company.com
-    modules:
-      - corporate-oidc
-    paths:
-      - path: /
-        type: prefix
-        backend: service
-        service:
-          name: internal-tool
-          port: 8080
-```
-
-### Combined with PoW for Extra Protection
-
-```yaml
-modules:
-  - name: pow-challenge
-    type: POW
-    weight: 80
-    global: false
-    config:
-      difficulty: "4"
-      secret: "your-32-byte-secret"
-
-  - name: oidc-auth
-    type: OIDC
-    weight: 50
-    global: false
-    config:
-      issuer_url: "https://auth.example.com"
-      client_id: "ksbh-app"
-      client_secret: "$OIDC_SECRET"
-
-ingresses:
-  - name: secured-app
-    host: app.example.com
-    modules:
-      - pow-challenge
-      - oidc-auth
-    paths:
-      - path: /
-        type: prefix
-        backend: service
-        service:
-          name: web-backend
-          port: 80
+    name: ksbh-oidc
+    namespace: ksbh
+  config:
+    issuer_url: https://id.example.com
+    client_id: ksbh
 ```
 
 ## Notes
 
-- ordering is controlled by explicit `weight`
-- OIDC and PoW sessions are independent
-- Uses `openidconnect` crate for token validation
-- Always use HTTPS in production
+- Signing in gives the client a new session ID, to stop session fixation. Data that other modules kept on the old session is lost, so a client that passed proof of work has to solve it again.
+- The sign-in is stored on the KSBH session, so the client needs cookies. A session belongs to one host: signing in on `a.example.com` does not sign the client in on `b.example.com`, even with the same module. With more than one instance, or to keep sign-ins across restarts, configure Postgres.
+- With `enable_refresh`, an expired sign-in can be refreshed for up to 7 days, and never longer than `storage.max_ttl` (24 hours by default) allows it to be stored. The provider must allow the `offline_access` scope for this client. Providers that hand out refresh tokens another way, such as Google's `access_type=offline`, are not supported.
+- The KSBH session ends after `sessions.ttl_seconds` (300 by default) without a request, sometimes after half of that, and the sign-in ends with it. Raise it to at least `session_ttl_seconds`. To keep sign-ins across restarts, set a fixed `sessions.cookie.key` too.
+- WebSocket upgrades from clients that are not signed in get a `403`.
+- `/favicon.ico` from a client that is not signed in gets a `401`, without starting a sign-in.
+- While a visitor is at the provider, the pending sign-in is kept in their browser, in an encrypted `ksbh_oidc_flow` cookie that lasts 5 minutes and is only sent to the callback path. Visitors who have not signed in use no storage.
+- After signing in, the visitor is sent back to the page they asked for. If that is not a path on this site, or is over 2048 bytes, they are sent to `/`.
+- Calls to the provider are bounded by `wasm.outbound_http_timeout` (2 seconds by default). Raise it if your provider is slow.

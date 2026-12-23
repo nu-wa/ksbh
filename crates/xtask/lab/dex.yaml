@@ -1,0 +1,108 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dex
+  namespace: lab
+data:
+  config.yaml: |
+    issuer: https://dex.lab.localhost:31443/dex
+    storage: {type: memory}
+    web:
+      https: 0.0.0.0:31443
+      tlsCert: /tls/tls.crt
+      tlsKey: /tls/tls.key
+    oauth2:
+      skipApprovalScreen: true
+    staticClients:
+      - id: ksbh
+        name: ksbh
+        secret: lab-client-secret
+        redirectURIs:
+          - https://sso.lab.localhost:18443/_ksbh/modules/sso/callback
+    enablePasswordDB: true
+    staticPasswords:
+      - email: admin@example.com
+        hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+        username: admin
+        userID: "08a8684b-db88-4b73-90a9-3cd1661f5466"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dex
+  namespace: lab
+spec:
+  selector:
+    matchLabels: {app: dex}
+  template:
+    metadata:
+      labels: {app: dex}
+    spec:
+      containers:
+        - name: dex
+          image: ghcr.io/dexidp/dex:v2.44.0
+          args: [dex, serve, /etc/dex/config.yaml]
+          ports:
+            - containerPort: 31443
+          readinessProbe:
+            tcpSocket: {port: 31443}
+            periodSeconds: 1
+          volumeMounts:
+            - {name: config, mountPath: /etc/dex}
+            - {name: tls, mountPath: /tls}
+      volumes:
+        - name: config
+          configMap: {name: dex}
+        - name: tls
+          secret: {secretName: lab-tls, defaultMode: 0444}
+---
+# The same port inside and outside the cluster, so the issuer URL is the same for KSBH and for
+# the client.
+apiVersion: v1
+kind: Service
+metadata:
+  name: dex
+  namespace: lab
+spec:
+  type: NodePort
+  selector: {app: dex}
+  ports:
+    - port: 31443
+      nodePort: 31443
+---
+apiVersion: modules.ksbh.rs/v1
+kind: ModuleConfiguration
+metadata:
+  name: sso
+spec:
+  type: oidc
+  weight: 10
+  capabilities: [storage, outbound-http, clock, secure-random, logging]
+  config:
+    issuer_url: https://dex.lab.localhost:31443/dex
+    client_id: ksbh
+    client_secret: lab-client-secret
+    allow-private-networks: "true"
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sso
+  namespace: lab
+  annotations:
+    ksbh.rs/modules: sso
+spec:
+  ingressClassName: ksbh
+  tls:
+    - hosts: [sso.lab.localhost]
+      secretName: lab-tls
+  rules:
+    - host: sso.lab.localhost
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: httpbin
+                port: {number: 80}

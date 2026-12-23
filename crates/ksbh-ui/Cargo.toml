@@ -8,3 +8,6 @@ path = "src/lib.rs"
 
 [dependencies.askama]
 workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,7 @@
+# Advisories that have been looked at and do not apply. `mise run audit` reads this.
+[advisories]
+ignore = [
+  # rsa, "Marvin" timing attack on private-key operations. It comes in through openidconnect in
+  # the oidc module, which only verifies signatures with a provider's public key.
+  "RUSTSEC-2023-0071",
+]

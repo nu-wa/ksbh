@@ -1,35 +1,37 @@
 KSBH was installed into namespace `{{ .Release.Namespace }}`.
 
-Kubernetes Service exposure:
+Public Service:
 {{- if contains "LoadBalancer" .Values.service.type }}
-- Public HTTP is exposed through the `{{ include "ksbh.fullname" . }}` Service on port `{{ .Values.service.http }}`.
+- HTTP is exposed through the `{{ include "ksbh.fullname" . }}` Service on port `{{ .Values.service.http }}`.
 - Watch the LoadBalancer address with:
   `kubectl get svc -n {{ .Release.Namespace }} -w {{ include "ksbh.fullname" . }}`
 {{- else if contains "NodePort" .Values.service.type }}
-- Public HTTP is exposed through NodePort on the `{{ include "ksbh.fullname" . }}` Service.
+- HTTP is exposed through the NodePort on the `{{ include "ksbh.fullname" . }}` Service.
 {{- else if contains "ClusterIP" .Values.service.type }}
-- Public HTTP is only available inside the cluster unless you port-forward the Service or a pod.
+- HTTP is only available inside the cluster unless you port-forward the Service or a pod.
 {{- end }}
 
-- These Service ports do not define the proxy listeners by themselves. In file-provider mode the chart also renders app listener config. In Kubernetes-provider mode the running process still uses its typed runtime config defaults unless configured otherwise.
+Operational endpoints (metrics listener, port `{{ .Values.app.listeners.metrics }}`):
+- Metrics: `http://{{ include "ksbh.fullname" . }}-metrics.{{ .Release.Namespace }}:{{ .Values.service.prometheus }}/metrics` (a ClusterIP Service, not on the public one)
+- Liveness: `/healthz`. Readiness: `/readyz`. Both are on the pod port named `prometheus`.
+{{- if and .Values.app.listeners.profiling .Values.service.profiling }}
+- Profiling: `http://{{ include "ksbh.fullname" . }}-metrics.{{ .Release.Namespace }}:{{ .Values.service.profiling }}/`. Served only by images built with the `profiling-heap` feature.
+{{- end }}
 
-Operational endpoints:
-- Health: internal listener on `:{{ include "ksbh.internalPort" . }}/healthz` and not exposed by the Kubernetes Service
-- Metrics: `http://<pod-or-service>:{{ .Values.service.prometheus }}/metrics`
-- Profiling: `http://<pod-or-service>:{{ .Values.service.profiling }}/` when the binary is built with the `profiling` feature
+Configuration:
+- The rendered ksbh.yaml is mounted at /app/config/ksbh.yaml and selected with KSBH_CONFIG_FILE. Its keys are validated by the process at startup, and unknown keys stop it.
+- The cookie key comes from the Secret `{{ include "ksbh.cookieKeySecretName" . }}`, through KSBH__SESSIONS__COOKIE__KEY.
 
-Provider mode:
+Provider mode: {{ .Values.configProvider.mode }}
 {{- if eq .Values.configProvider.mode "kubernetes" }}
-- Kubernetes provider is active because `KSBH__CONFIG_PATHS__CONFIG` is not set.
-- ksbh watches cluster-wide resources to build runtime config:
+- ksbh watches{{ with .Values.configProvider.kubernetes.watchNamespace }} the namespace `{{ . }}`{{ else }} all namespaces{{ end }}:
   - `Ingress` objects with `spec.ingressClassName: ksbh`
   - cluster-scoped `ModuleConfiguration` resources
-- This chart installs the `ModuleConfiguration` CRD by default. Use `--skip-crds` if your platform manages CRDs separately.
-- ksbh requires cluster-wide RBAC for `Ingress`, `ModuleConfiguration`, `Secret`, and `Service`.
-- The chart does not create any `Ingress` objects for you. You must create them separately for Kubernetes-provider routing to work.
-- TLS secrets and backend Services referenced by an `Ingress` must exist in the same namespace as that `Ingress`.
-- `ModuleConfiguration.spec.secretRef.namespace` defaults to `default` if omitted. Set it explicitly when module secrets live elsewhere.
+- This chart installs the `ModuleConfiguration` CRD. Use `--skip-crds` if your platform manages CRDs separately.
+- It needs cluster-wide read access to `ModuleConfiguration` and `Namespace`, and to `Ingress`, `Secret` and `Service` where it watches.
+- Helm never upgrades CRDs. After upgrading the chart, run `kubectl apply --server-side -f` on its `crds/` folder.
+- The chart creates no `Ingress` objects. Create them separately.
+- TLS secrets and backend Services referenced by an `Ingress` must be in the same namespace as that `Ingress`.
 {{- else if eq .Values.configProvider.mode "file" }}
-- File provider is active. This chart rendered `config.yaml` and set `KSBH__CONFIG_PATHS__CONFIG={{ .Values.app.configPaths.config }}`.
-- In file-provider mode, the chart-rendered `app.*` values map to `ksbh_core::Config`.
+- The file provider reads /app/config/provider.yaml, rendered from `configProvider.file`.
 {{- end }}

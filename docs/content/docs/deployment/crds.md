@@ -1,40 +1,27 @@
 +++
 title = "Kubernetes CRDs"
 weight = 33
-path = "/deployment/crds/"
+path = "/docs/deployment/crds/"
 +++
 
 # Kubernetes CRDs
 
-## ModuleConfiguration CRD
+The chart installs one CRD, `ModuleConfiguration` (`modules.ksbh.rs/v1`, short name `mc`). It is cluster-scoped.
 
-The chart installs the CRD from `charts/ksbh/crds/`, or you can apply it manually:
+Helm installs this CRD but never upgrades it. After upgrading the chart, run `kubectl apply --server-side -f charts/ksbh/crds/`: an older CRD silently drops fields it does not know.
 
-```bash
-kubectl apply -f charts/ksbh/crds/
-```
+## Spec
 
-## ModuleConfiguration Spec
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `spec.name` | string | Module name |
-| `spec.type` | string | Module type |
-| `spec.weight` | integer | Higher values run earlier within the same scope |
-| `spec.global` | boolean | Whether the module is global |
-| `spec.requiresBody` | boolean | Whether the module needs the request body |
-| `spec.secretRef` | object | Secret reference for module config |
-
-## Built-In Types
-
-Prefer the canonical names:
-
-- `HttpToHttps`
-- `OIDC`
-- `POW`
-- `RateLimit`
-- `RobotsDotTXT`
-- `Custom`
+| Field | Type | |
+|---|---|---|
+| `type` | string | Required. The module type, for example `rate-limit` |
+| `weight` | integer | Required. Higher runs earlier within the global or route group |
+| `global` | boolean | Run on every request. Default `false` |
+| `enforced` | boolean | Run on every request, and Ingresses cannot exclude it. Default `false` |
+| `capabilities` | list of strings | What the module may do. Must also be allowed by the KSBH configuration |
+| `config` | map of strings | Module settings |
+| `secretRef` | `{name, namespace}` | A Secret whose keys are merged over `config` |
+| `namespaceSelector` | label selector | Take this module only if the namespace KSBH runs in matches |
 
 ## Example
 
@@ -42,36 +29,14 @@ Prefer the canonical names:
 apiVersion: modules.ksbh.rs/v1
 kind: ModuleConfiguration
 metadata:
-  name: rate-limiter
+  name: scanner
 spec:
-  name: rate-limiter
-  type: RateLimit
-  weight: 100
+  type: scanner
+  weight: 5
   global: true
+  capabilities: [client, logging]
+  config:
+    threshold: "14"
 ```
 
-## Ingress Integration
-
-KSBH watches `Ingress` resources with class `ksbh`:
-
-```yaml
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: my-app
-spec:
-  ingressClassName: ksbh
-  rules:
-    - host: example.com
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: my-service
-                port:
-                  number: 80
-```
-
-Per-module configuration lives in `ModuleConfiguration` resources. Keep CRD examples aligned with the actual chart and controller behavior.
+The CRD is generated from the Rust types: `cargo xtask crd`. A unit test fails if the committed file is out of date.

@@ -1,0 +1,13 @@
+# Every request is answered with a redirect by KSBH itself.
+name: http-to-https
+rate: 2000
+expect: [301]
+https-redirect: true
+provider:
+  certificates: []
+  ingresses:
+    - name: bench
+      paths:
+        - path: /
+          type: prefix
+          target: {service: {host: 127.0.0.1, port: UPSTREAM}}

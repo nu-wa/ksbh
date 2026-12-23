@@ -1,226 +1,99 @@
-//! Rate limiting module using reputation thresholds.
+//! Rate limiting on the client counters KSBH records.
 //!
-//! Reads `score_threshold` from module config (default: 100).
-//! Compares client's current reputation score against the threshold.
-//! Returns HTTP 429 with `Retry-After` and `X-Score` headers if exceeded.
+//! A client with a session is limited by what its session does, so people who share an address do
+//! not use up each other's budget, and by a higher limit on its address, so collecting cookies
+//! does not buy more requests. A client without a session is limited by its address. The network
+//! limit always applies, which catches traffic spread over many addresses.
+//!
+//! Limits are compared to request counts with a 10 second half-life: `limit: 300` allows a burst
+//! of 300 requests, or about 20 requests per second sustained.
+//!
+//! Configuration: `limit` (default 300), `address_limit` (default 1000, or `limit` if that
+//! is higher) and `network_limit` (default 3000).
 
-fn check_rate_limit(
-    score: Option<u64>,
-    threshold: u64,
-) -> Option<(u64, http::Response<bytes::Bytes>)> {
-    if let Some(score) = score {
-        if score >= threshold {
-            let response = http::Response::builder()
-                .status(429)
-                .header("Retry-After", "60")
-                .header("X-Score", score.to_string())
-                .body(bytes::Bytes::new())
-                .expect("response should build");
-            return Some((score, response));
-        }
-    }
-    None
-}
+use ksbh_modules_sdk::{
+    Call, Header, Module, ModuleConfig, ModuleError, ModuleMetadata, Outcome, Response, client,
+    config_value, continue_request, module_metadata, request_call,
+};
 
-pub fn process(
-    _stage: ksbh_modules_sdk::RequestStage,
-    ctx: ksbh_modules_sdk::ModuleContext,
-) -> ksbh_modules_sdk::RequestResult {
-    {
-        let score_threshold = ctx
-            .config
-            .get("score_threshold")
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(100);
+pub struct RateLimit;
 
-        if let Some((_score, response)) = check_rate_limit(ctx.reputation_score()?, score_threshold)
-        {
-            return Ok(ksbh_modules_sdk::ModuleResult::Stop(Some(response)));
+impl Module for RateLimit {
+    fn metadata() -> ModuleMetadata {
+        module_metadata! {
+            mod_type: "rate-limit",
+            events: [BeforeRouting],
+            capabilities: [Client, Logging],
+            reads: [],
         }
     }
 
-    Ok(ksbh_modules_sdk::ModuleResult::Pass)
-}
-
-ksbh_modules_sdk::export_module!(
-    process,
-    ksbh_modules_sdk::module_definition!(
-        ksbh_modules_sdk::abi::prelude::KSBHModuleKind::RateLimit,
-        [ksbh_modules_sdk::RequestStage::Request, ksbh_modules_sdk::RequestStage::BeforeRouting]
-    )
-);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn passes_when_score_is_none() {
-        assert!(check_rate_limit(None, 100).is_none());
-    }
-
-    #[test]
-    fn passes_when_score_below_threshold() {
-        assert!(check_rate_limit(Some(50), 100).is_none());
-    }
-
-    #[test]
-    fn blocks_when_score_equals_threshold() {
-        let result = check_rate_limit(Some(100), 100);
-        assert!(result.is_some());
-        let (_score, response) = result.unwrap();
-        assert_eq!(response.status(), 429);
-        assert_eq!(response.headers().get("Retry-After").unwrap(), "60");
-        assert_eq!(response.headers().get("X-Score").unwrap(), "100");
-    }
-
-    #[test]
-    fn blocks_when_score_exceeds_threshold() {
-        let result = check_rate_limit(Some(200), 100);
-        assert!(result.is_some());
-    }
-
-    #[test]
-    fn blocks_when_score_is_zero_and_threshold_is_zero() {
-        assert!(check_rate_limit(Some(0), 0).is_some());
-    }
-
-    #[test]
-    fn blocks_when_score_is_zero_and_threshold_is_negative_unsigned_overflow() {
-        let result = check_rate_limit(Some(0), 0);
-        assert!(result.is_some());
-    }
-
-    #[test]
-    fn process_passes_at_before_routing_stage() {
-        use ksbh_modules_sdk::abi::prelude::*;
-        use ksbh_modules_sdk::abi::request_info::RequestInfo as AbiRequestInfo;
-
-        unsafe extern "C" fn stub_log(
-            _: KSBHHostCtxHandle,
-            _: LogLevel,
-            _: KSBHBytes,
-        ) -> KSBHHostFnReturn {
-            KSBHHostFnReturn::Success
-        }
-
-        unsafe extern "C" fn stub_free_bytes(_: KSBHHostCtxHandle, _: KSBHBytes) {}
-
-        unsafe extern "C" fn stub_reputation_good_boy(
-            _: KSBHHostCtxHandle,
-        ) -> KSBHHostFnReturn {
-            KSBHHostFnReturn::Success
-        }
-
-        unsafe extern "C" fn stub_reputation_get_score(
-            _: KSBHHostCtxHandle,
-            out: *mut u64,
-        ) -> KSBHHostFnReturn {
-            unsafe {
-                *out = 42;
+    fn validate_config(configuration: &[ModuleConfig]) -> Result<(), ModuleError> {
+        for name in ["limit", "address_limit", "network_limit"] {
+            if let Some(value) = config_value(configuration, name)
+                && !value.parse::<u32>().is_ok_and(|limit| limit > 0)
+            {
+                return Err(ModuleError::InvalidConfiguration(format!(
+                    "{name} must be a whole number above 0"
+                )));
             }
-            KSBHHostFnReturn::Success
         }
 
-        unsafe extern "C" fn stub_signal_get(
-            _: KSBHHostCtxHandle,
-            _: KSBHHostSignalKind,
-            out: *mut u64,
-        ) -> KSBHHostFnReturn {
-            unsafe {
-                *out = 100;
-            }
-            KSBHHostFnReturn::Success
-        }
+        Ok(())
+    }
 
-        unsafe extern "C" fn stub_session_get(
-            _: KSBHHostCtxHandle,
-            _: KSBHBytes,
-            _out: *mut KSBHBytes,
-        ) -> KSBHHostFnReturn {
-            KSBHHostFnReturn::NotFound
-        }
-
-        unsafe extern "C" fn stub_session_set(
-            _: KSBHHostCtxHandle,
-            _: KSBHBytes,
-            _: KSBHBytes,
-            _: u64,
-        ) -> KSBHHostFnReturn {
-            KSBHHostFnReturn::Success
-        }
-
-        unsafe extern "C" fn stub_session_shared_get(
-            _: KSBHHostCtxHandle,
-            _: KSBHBytes,
-            _out: *mut KSBHBytes,
-        ) -> KSBHHostFnReturn {
-            KSBHHostFnReturn::NotFound
-        }
-
-        unsafe extern "C" fn stub_session_shared_set(
-            _: KSBHHostCtxHandle,
-            _: KSBHBytes,
-            _: KSBHBytes,
-            _: u64,
-        ) -> KSBHHostFnReturn {
-            KSBHHostFnReturn::Success
-        }
-
-        const EMPTY_KV: [KSBHKVString; 0] = [];
-        const EMPTY_BYTE: [u8; 0] = [];
-
-        let req_info = Box::new(AbiRequestInfo {
-            uri: KSBHString::from_str("/test"),
-            host: KSBHString::from_str("example.com"),
-            method: KSBHString::from_str("GET"),
-            path: KSBHString::from_str("/test"),
-            scheme: KSBHString::from_str("https"),
-            port: 443,
-            is_ws_handshake: 0,
-            query_params: KSBHSliceKVStrings {
-                ptr: EMPTY_KV.as_ptr(),
-                len: 0,
-            },
-        });
-
-        let abi = ksbh_modules_sdk::abi::types::ModuleContext {
-            host_ctx: KSBHHostCtxHandle { inner: 1 },
-            config: KSBHSliceKVStrings {
-                ptr: EMPTY_KV.as_ptr(),
-                len: 0,
-            },
-            headers: KSBHSliceKVStrings {
-                ptr: EMPTY_KV.as_ptr(),
-                len: 0,
-            },
-            request_info: req_info.as_ref() as *const AbiRequestInfo,
-            body: KSBHBytes {
-                ptr: EMPTY_BYTE.as_ptr(),
-                len: 0,
-            },
-            cookie_header: KSBHString::from_str(""),
-            reputation_key: KSBHBytes::from_slice(&[]),
-            internal_path: KSBHString::from_str("/_internal"),
-            session_id: SessionID {
-                inner: [0u8; 16],
-            },
-            h_log_fn: stub_log,
-            h_free_bytes: stub_free_bytes,
-            h_reputation_good_boy_fn: stub_reputation_good_boy,
-            h_reputation_get_score_fn: stub_reputation_get_score,
-            h_signal_get_fn: stub_signal_get,
-            h_session_get_fn: stub_session_get,
-            h_session_set_fn: stub_session_set,
-            h_session_shared_get_fn: stub_session_shared_get,
-            h_session_shared_set_fn: stub_session_shared_set,
+    fn handle(call: Call) -> Result<Outcome, ModuleError> {
+        let call = request_call(&call);
+        let setting = |name: &str, default: u32| {
+            let value =
+                config_value(&call.configuration, name).and_then(|value| value.parse::<u32>().ok());
+            f64::from(value.unwrap_or(default))
         };
 
-        let ctx = ksbh_modules_sdk::ModuleContext::try_from(&abi).unwrap();
-        let result = process(ksbh_modules_sdk::RequestStage::BeforeRouting, ctx);
-        assert!(matches!(
-            result,
-            Ok(ksbh_modules_sdk::ModuleResult::Pass)
-        ));
+        let session = client::get(client::Scope::Session);
+        let address = client::get(client::Scope::Address);
+        let network = client::get(client::Scope::Network);
+        let address_limit = match session {
+            Some(_) => match config_value(&call.configuration, "address_limit") {
+                Some(_) => setting("address_limit", 1000),
+                None => setting("limit", 300).max(1000.0),
+            },
+            None => setting("limit", 300),
+        };
+        let checks = [
+            (session, setting("limit", 300)),
+            (address, address_limit),
+            (network, setting("network_limit", 3000)),
+        ];
+
+        let mut wait_seconds = 0u32;
+        for (info, limit) in checks {
+            let Some(info) = info else {
+                continue;
+            };
+            // The count halves every 10 seconds, so this is how long until it is under the limit.
+            let mut count = info.recent.requests;
+            let mut wait = 0u32;
+            while count > limit {
+                count /= 2.0;
+                wait += 10;
+            }
+            wait_seconds = wait_seconds.max(wait);
+        }
+
+        if wait_seconds == 0 {
+            return Ok(continue_request());
+        }
+
+        Ok(Outcome::Respond(Response {
+            status: 429,
+            headers: vec![Header {
+                name: "retry-after".to_string(),
+                value: wait_seconds.to_string().into_bytes(),
+            }],
+            body: Vec::new(),
+        }))
     }
 }
+
+ksbh_modules_sdk::export_module!(RateLimit);

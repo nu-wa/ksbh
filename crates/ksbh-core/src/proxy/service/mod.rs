@@ -1,445 +1,330 @@
-pub(super) mod trait_methods;
+//! The core proxy logic for ksbh. Implements [pingora's HttpProxy trait](`pingora::HttpProxy`).
 
-/// The main proxy service implementation combining routing, modules, storage, and metrics.
-///
-/// Orchestrates the request lifecycle: request filtering, upstream peer resolution,
-/// header manipulation, response filtering, and metrics collection.
-#[allow(dead_code)]
+use ::std::sync::Arc;
+
+use pingora::{
+    modules::http::compression::ResponseCompression,
+    prelude::{HttpPeer, RequestHeader, ResponseHeader, Result as PingoraResult},
+    proxy::{ProxyHttp, Session},
+};
+
+use crate::{
+    clients::Clients,
+    configuration::Configuration,
+    metrics::StageTimer,
+    modules::wasm::ModuleRuntime,
+    proxy::{ProxyContext, ProxyError, in_flight::InFlightRequests},
+    runtime::Snapshot,
+};
+
+pub(super) mod apply_cookie;
+pub(super) mod buffer_request_body;
+mod failure;
+mod https_redirect;
+mod logging;
+mod request;
+pub(super) mod run_modules;
+pub(super) mod serve_static;
+mod static_resolution;
+mod static_validators;
+mod upstream;
+pub(super) mod write_direct_response;
+
+pub struct ProxyServiceArgs {
+    pub config: Arc<Configuration>,
+    pub module_runtime: Arc<ModuleRuntime>,
+    pub snapshots: Snapshot,
+    pub clients: Arc<Clients>,
+    pub in_flight: InFlightRequests,
+    pub recorder: crate::metrics::Recorder,
+}
+
 pub struct ProxyService {
-    #[allow(dead_code)]
-    pub(super) storage: ::std::sync::Arc<crate::Storage>,
-    #[allow(dead_code)]
-    pub(super) sessions: ::std::sync::Arc<
-        crate::storage::redis_hashmap::RedisHashMap<
-            crate::storage::module_session_key::ModuleSessionKey,
-            Vec<u8>,
-        >,
-    >,
-    #[allow(dead_code)]
-    pub(super) config: ::std::sync::Arc<crate::Config>,
-    #[allow(dead_code)]
-    pub(super) hosts: crate::routing::RouterReader,
-    #[allow(dead_code)]
-    pub(super) metrics_sender: tokio::sync::mpsc::Sender<crate::metrics::RequestMetrics>,
-    #[allow(dead_code)]
-    pub(super) modules: ::std::sync::Arc<crate::modules::runtime::module_host::ModuleHost>,
-    pub(super) cookie_settings: ::std::sync::Arc<crate::cookies::CookieSettings>,
-    pub(super) proxy_header_name: http::header::HeaderName,
-    pub(super) proxy_header_value: http::HeaderValue,
+    module_runtime: Arc<ModuleRuntime>,
+    config: Arc<Configuration>,
+    snapshots: Snapshot,
+    clients: Arc<Clients>,
+    in_flight: InFlightRequests,
+    recorder: crate::metrics::Recorder,
+    open_bodies: super::open_body::OpenBodies,
+}
+
+::tokio::task_local! {
+    /// When the current HTTP/2 request last received body bytes. `None` once the body is complete
+    /// or a response has started. The listener cancels a request that stays `Some` for too long.
+    pub static BODY_WAIT: ::std::cell::Cell<Option<tokio::time::Instant>>;
+    /// Set once the current HTTP/1 request's headers are complete.
+    pub static HEADERS_READ: ::std::cell::Cell<bool>;
+}
+
+/// Records when the HTTP/2 request last received body bytes, or `None` to stop watching it. HTTP/1
+/// requests are not watched, so there is nothing to record for them.
+pub(super) fn watch_body(last_bytes: Option<tokio::time::Instant>) {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "only HTTP/2 requests are watched"
+    )]
+    let _ = BODY_WAIT.try_with(|wait| wait.set(last_bytes));
+}
+
+/// Turns compression off for responses it would break: a byte range refers to the uncompressed
+/// body, and event streams and gRPC messages must reach the client as they are sent. Call it before
+/// the response header is written.
+fn leave_uncompressed(session: &mut Session, response: &ResponseHeader) {
+    let content_type = response
+        .headers
+        .get(http::header::CONTENT_TYPE)
+        .map(|value| value.as_bytes())
+        .unwrap_or_default();
+    let unsuitable = response.status == http::StatusCode::PARTIAL_CONTENT
+        || response.headers.contains_key(http::header::CONTENT_RANGE)
+        || content_type.starts_with(b"text/event-stream")
+        || content_type.starts_with(b"application/grpc");
+    if unsuitable
+        && let Some(compression) = session
+            .downstream_modules_ctx
+            .get_mut::<ResponseCompression>()
+    {
+        compression.adjust_level(0);
+    }
 }
 
 impl ProxyService {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        config: ::std::sync::Arc<crate::Config>,
-        storage: ::std::sync::Arc<crate::Storage>,
-        hosts: crate::routing::RouterReader,
-        metrics_sender: tokio::sync::mpsc::Sender<crate::metrics::RequestMetrics>,
-        sessions: ::std::sync::Arc<
-            crate::storage::redis_hashmap::RedisHashMap<
-                crate::storage::module_session_key::ModuleSessionKey,
-                Vec<u8>,
-            >,
-        >,
-        modules: ::std::sync::Arc<crate::modules::runtime::module_host::ModuleHost>,
-        cookie_settings: ::std::sync::Arc<crate::cookies::CookieSettings>,
-    ) -> Self {
-        let proxy_header_name =
-            http::header::HeaderName::from_bytes(config.constants.proxy_header_name.as_bytes())
-                .expect("validated proxy header name must parse");
-        let proxy_header_value = http::HeaderValue::from_str(&config.constants.proxy_header_value)
-            .expect("validated proxy header value must parse");
-
+    pub fn new(args: ProxyServiceArgs) -> Self {
         Self {
-            modules,
-            storage,
-            sessions,
-            config: config.clone(),
-            hosts,
-            metrics_sender,
-            cookie_settings,
-            proxy_header_name,
-            proxy_header_value,
+            config: args.config.clone(),
+            snapshots: args.snapshots,
+            module_runtime: args.module_runtime,
+            clients: args.clients,
+            in_flight: args.in_flight,
+            recorder: args.recorder,
+            open_bodies: Default::default(),
         }
     }
 
-    fn has_explicitly_empty_body(headers: &http::HeaderMap) -> bool {
-        headers
-            .get(http::header::CONTENT_LENGTH)
-            .and_then(|value| value.to_str().ok())
-            .map(|value| value.trim() == "0")
-            .unwrap_or(false)
-    }
+    fn apply_module_failure_policy(
+        &self,
+        module: &crate::routing::ConfiguredModule,
+        event: &ksbh_modules_runtime::prelude::ModuleEvent,
+        error: ProxyError,
+    ) -> Result<(), ProxyError> {
+        let policy = module
+            .failure_policy
+            .unwrap_or(self.config.wasm.failure_policy);
 
-    fn render_error_page_html(status_code: u16) -> Option<bytes::Bytes> {
-        ksbh_ui::error_pages::render_error_page_html(&status_code.to_string())
-            .map(bytes::Bytes::from)
-    }
+        match policy {
+            crate::configuration::ModuleFailurePolicy::FailClosed => Err(error),
+            crate::configuration::ModuleFailurePolicy::FailOpen => {
+                tracing::warn!(
+                    module_name = module.name,
+                    mod_type = module.mod_type,
+                    ?event,
+                    ?error,
+                    "module failed; continuing because failure policy is fail-open"
+                );
 
-    /// Composes the final value for a forwarded header based on proxy trust.
-    ///
-    /// When the incoming connection is from a **trusted proxy**, the existing
-    /// header value is preserved and this proxy's value is appended with `", "`.
-    /// This maintains the full proxy chain.
-    ///
-    /// When the incoming connection is from an **untrusted source**, the
-    /// existing header value is discarded entirely (to prevent IP spoofing)
-    /// and only this proxy's value is returned.
-    pub fn compose_forwarded_header_value(
-        existing_value: Option<&http::header::HeaderValue>,
-        appended_value: &str,
-        trust_forwarded_headers: bool,
-    ) -> String {
-        if !trust_forwarded_headers {
-            return appended_value.to_string();
-        }
-
-        let Some(existing_value) = existing_value else {
-            return appended_value.to_string();
-        };
-
-        let Ok(existing_value) = existing_value.to_str() else {
-            return appended_value.to_string();
-        };
-        let existing_value = existing_value.trim();
-        if existing_value.is_empty() {
-            return appended_value.to_string();
-        }
-
-        format!("{existing_value}, {appended_value}")
-    }
-
-    fn format_forwarded_for_value(ip: &::std::net::IpAddr) -> String {
-        match ip {
-            ::std::net::IpAddr::V4(v4) => v4.to_string(),
-            ::std::net::IpAddr::V6(v6) => format!("\"[{v6}]\""),
-        }
-    }
-
-    fn escape_forwarded_value(raw: &str) -> String {
-        let mut escaped = String::with_capacity(raw.len());
-        for char in raw.chars() {
-            match char {
-                '\\' => escaped.push_str("\\\\"),
-                '"' => escaped.push_str("\\\""),
-                _ => escaped.push(char),
+                Ok(())
             }
         }
+    }
+}
 
-        escaped
+#[async_trait::async_trait]
+impl ProxyHttp for ProxyService {
+    type CTX = ProxyContext;
+
+    fn new_ctx(&self) -> Self::CTX {
+        let snapshot = self.snapshots.load_full();
+
+        ProxyContext::new(snapshot, self.in_flight.enter())
     }
 
-    pub fn forwarded_header_entry(
-        client_ip: Option<::std::net::IpAddr>,
-        proto: &str,
-        host: &str,
-    ) -> String {
-        let mut parts = Vec::with_capacity(3);
-
-        match client_ip {
-            Some(ip) => parts.push(format!("for={}", Self::format_forwarded_for_value(&ip))),
-            None => parts.push("for=unknown".to_string()),
-        };
-
-        parts.push(format!("proto=\"{}\"", Self::escape_forwarded_value(proto)));
-        parts.push(format!("host=\"{}\"", Self::escape_forwarded_value(host)));
-
-        parts.join(";")
+    async fn early_request_filter(
+        &self,
+        session: &mut Session,
+        ctx: &mut Self::CTX,
+    ) -> PingoraResult<()> {
+        // Tells the HTTP/1 header deadline in the listener that the headers arrived.
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "there is no deadline to stop on an HTTP/2 stream"
+        )]
+        let _ = HEADERS_READ.try_with(|read| read.set(true));
+        // Pingora never gives up on a client that stops reading, which holds the response in
+        // memory for as long as the client likes. This is per write, not per response.
+        session
+            .as_downstream_mut()
+            .set_write_timeout(Some(self.config.proxy.client_write_timeout));
+        self.early_request(session, ctx).await
     }
 
-    pub fn normalize_cookie_header_for_upstream(
-        upstream_request: &mut pingora_http::RequestHeader,
-    ) -> Result<(), ksbh_types::prelude::ProxyProviderError> {
-        let merged_cookie = upstream_request
-            .headers
-            .get_all(http::header::COOKIE)
-            .iter()
-            .filter_map(|value| value.to_str().ok())
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .collect::<Vec<&str>>()
-            .join("; ");
+    async fn response_filter(
+        &self,
+        _session: &mut Session,
+        response: &mut ResponseHeader,
+        ctx: &mut Self::CTX,
+    ) -> PingoraResult<()> {
+        let _stage_timer = StageTimer::new("response_filter", ctx.req_id);
 
-        if merged_cookie.is_empty() {
-            return Ok(());
+        leave_uncompressed(_session, response);
+
+        if !response.status.is_informational() {
+            self.run_response_modules(ctx, response).await?;
         }
+        self.apply_cookie(ctx, response)?;
 
-        upstream_request.remove_header(&http::header::COOKIE);
-        upstream_request
-            .insert_header(
-                http::header::COOKIE,
-                http::HeaderValue::from_str(merged_cookie.as_str())
-                    .map_err(ksbh_types::prelude::ProxyProviderError::from)?,
-            )
-            .map_err(ksbh_types::prelude::ProxyProviderError::from)?;
+        // An interim response such as 100 Continue is not the answer the client is owed.
+        if !response.status.is_informational() || response.status == 101 {
+            ctx.open_body = None;
+            watch_body(None);
+        }
 
         Ok(())
     }
-
-    async fn build_observed_request(
+    async fn request_filter(
         &self,
-        session: &mut dyn ksbh_types::prelude::ProxyProviderSession,
-        ctx: &mut crate::proxy::ProxyContext,
-    ) -> Result<crate::proxy::ObservedRequest, ObservedRequestBuildError> {
-        let client_information =
-            crate::proxy::ClientInformation::new_from_session(session, &self.config)
-                .ok_or(ObservedRequestBuildError::MissingClientInformation)?;
-
-        if ctx.parsed_cookie.is_none() {
-            ctx.parsed_cookie =
-                crate::cookies::ProxyCookie::from_session(&self.cookie_settings, session)
-                    .await
-                    .ok();
-        }
-
-        ctx.needs_session_cookie = ctx.parsed_cookie.is_none();
-
-        let session_id = ctx
-            .parsed_cookie
-            .as_ref()
-            .map(|cookie| cookie.session_id)
-            .unwrap_or_else(uuid::Uuid::new_v4);
-
-        let req_id = ctx.req_id;
-        let headers = session.headers();
-        let trust_forwarded_headers = self
-            .config
-            .trusts_forwarded_headers_from(session.client_addr());
-        let downstream_tls = session
-            .server_addr()
-            .map(|addr| addr.port() == self.config.listen_addresses.https.port())
-            .unwrap_or(false);
-
-        let http_request = ksbh_types::requests::http_request::HttpRequest::new(
-            &headers,
-            req_id,
-            &self.config.ports.external,
-            downstream_tls,
-            trust_forwarded_headers,
-        )
-        .map_err(|_| ObservedRequestBuildError::InvalidHttpRequest)?;
-
-        ctx.session_id_bytes = session_id.into_bytes();
-
-        Ok(crate::proxy::ObservedRequest {
-            req_id,
-            started_at: ctx.req_start,
-            client: client_information,
-            session_id,
-            http_request,
-            is_websocket_handshake: ctx.downstream_ws_kind
-                != crate::proxy::DownstreamWebsocket::None,
-        })
-    }
-}
-
-#[derive(Debug)]
-enum ObservedRequestBuildError {
-    MissingClientInformation,
-    InvalidHttpRequest,
-}
-
-impl ObservedRequestBuildError {
-    fn response(&self) -> (http::StatusCode, bytes::Bytes) {
-        match self {
-            Self::MissingClientInformation => (
-                http::StatusCode::BAD_REQUEST,
-                bytes::Bytes::from_static(b"Bad Request"),
-            ),
-            Self::InvalidHttpRequest => (
-                http::StatusCode::INTERNAL_SERVER_ERROR,
-                bytes::Bytes::from_static(b"Internal Server Error"),
-            ),
-        }
-    }
-}
-
-impl ProxyService {
-    pub(crate) fn new_context(&self) -> crate::proxy::ProxyContext {
-        let mut ctx = crate::proxy::ProxyContext::new(self.config.clone());
-        crate::metrics::runtime_signals::RUNTIME_SIGNALS.request_started();
-        ctx.needs_completion_signal = true;
-        ctx
+        session: &mut Session,
+        ctx: &mut Self::CTX,
+    ) -> PingoraResult<bool> {
+        self.matched_request(session, ctx).await
     }
 
-    pub(crate) async fn early_request_filter(
+    async fn upstream_peer(
         &self,
-        session: &mut dyn ksbh_types::prelude::ProxyProviderSession,
-        ctx: &mut crate::proxy::ProxyContext,
-    ) -> ksbh_types::prelude::ProxyProviderResult {
-        Ok(self.run_early_modules(session, ctx).await?)
+        _session: &mut Session,
+        ctx: &mut Self::CTX,
+    ) -> PingoraResult<Box<HttpPeer>> {
+        self.select_peer(_session, ctx).await
     }
 
-    pub(crate) async fn request_filter(
+    async fn upstream_request_filter(
         &self,
-        session: &mut dyn ksbh_types::prelude::ProxyProviderSession,
-        ctx: &mut crate::proxy::ProxyContext,
-    ) -> ksbh_types::prelude::ProxyProviderResult {
-        Ok(self.run_request_modules(session, ctx).await?)
-    }
-
-    pub(crate) async fn upstream_peer(
-        &self,
-        session: &mut dyn ksbh_types::prelude::ProxyProviderSession,
-        ctx: &mut crate::proxy::ProxyContext,
-    ) -> Result<ksbh_types::providers::proxy::UpstreamPeer, ksbh_types::prelude::ProxyProviderError>
-    {
-        self.resolve_upstream_peer(session, ctx).await
-    }
-
-    pub(crate) async fn response_filter(
-        &self,
-        session: &mut dyn ksbh_types::prelude::ProxyProviderSession,
-        response: &mut http::response::Parts,
-        ctx: &mut crate::proxy::ProxyContext,
-    ) -> Result<(), ksbh_types::prelude::ProxyProviderError> {
-        self.apply_response_filter(session, response, ctx)
+        session: &mut Session,
+        upstream_request: &mut RequestHeader,
+        ctx: &mut Self::CTX,
+    ) -> PingoraResult<()> {
+        self.prepare_upstream_request(session, upstream_request, ctx)
             .await
     }
 
-    pub(crate) fn response_body_filter(
+    async fn fail_to_proxy(
         &self,
+        session: &mut Session,
+        pingora_error: &pingora::Error,
+        ctx: &mut Self::CTX,
+    ) -> pingora::proxy::FailToProxy {
+        self.render_failure(session, pingora_error, ctx).await
+    }
+
+    async fn logging(
+        &self,
+        session: &mut Session,
+        pingora_error: Option<&pingora::prelude::Error>,
+        ctx: &mut Self::CTX,
+    ) {
+        self.record_request(session, pingora_error, ctx).await
+    }
+
+    async fn request_body_filter(
+        &self,
+        _session: &mut Session,
         body: &mut Option<bytes::Bytes>,
         end_of_stream: bool,
-        ctx: &mut crate::proxy::ProxyContext,
-    ) -> Result<(), ksbh_types::prelude::ProxyProviderError> {
-        if body.as_ref().is_some_and(|chunk| !chunk.is_empty()) {
-            ctx.upstream_response_body_seen = true;
+        ctx: &mut Self::CTX,
+    ) -> PingoraResult<()> {
+        if end_of_stream {
+            ctx.open_body = None;
         }
+        let waiting = (!end_of_stream).then(tokio::time::Instant::now);
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "only HTTP/2 requests are watched"
+        )]
+        let _ = BODY_WAIT.try_with(|wait| {
+            // A response that already started stays unwatched.
+            if wait.get().is_some() {
+                wait.set(waiting);
+            }
+        });
 
-        if end_of_stream
-            && !ctx.upstream_response_body_seen
-            && body.as_ref().is_none_or(bytes::Bytes::is_empty)
-            && let Some(fallback_body) = ctx.fallback_error_page_body.take()
+        if let Some(buffered) = ctx
+            .request
+            .as_ref()
+            .and_then(|request| request.body.clone())
         {
-            *body = Some(fallback_body);
-            ctx.upstream_response_body_seen = true;
+            *body = Some(buffered);
         }
 
         Ok(())
     }
 
-    pub(crate) async fn upstream_request_filter(
+    fn fail_to_connect(
         &self,
-        session: &mut dyn ksbh_types::prelude::ProxyProviderSession,
-        upstream_request: &mut pingora_http::RequestHeader,
-        ctx: &mut crate::proxy::ProxyContext,
-    ) -> Result<(), ksbh_types::prelude::ProxyProviderError> {
-        self.upstream_request_filter_impl(session, upstream_request, ctx)
-            .await
-    }
-
-    pub(crate) async fn logging(
-        &self,
-        session: &mut dyn ksbh_types::prelude::ProxyProviderSession,
-        _error: Option<&ksbh_types::prelude::ProxyProviderError>,
-        ctx: &mut crate::proxy::ProxyContext,
-    ) {
-        self.logging_impl(session, _error, ctx).await
-    }
-
-    pub(crate) async fn fail_to_proxy(
-        &self,
-        session: &mut dyn ksbh_types::prelude::ProxyProviderSession,
-        error_code: u16,
-        _ctx: &mut crate::proxy::ProxyContext,
-    ) -> Result<bool, ksbh_types::prelude::ProxyProviderError> {
-        if !(400..=599).contains(&error_code) {
-            return Ok(false);
+        session: &mut Session,
+        _peer: &HttpPeer,
+        ctx: &mut Self::CTX,
+        mut error: Box<pingora::Error>,
+    ) -> Box<pingora::Error> {
+        if let Some(selected) = &ctx.selected_upstream {
+            selected.service.observe_failure(&selected.backend);
         }
 
-        let Some(body) = Self::render_error_page_html(error_code) else {
-            return Ok(false);
-        };
-        let status = http::StatusCode::from_u16(error_code)
-            .unwrap_or(http::StatusCode::INTERNAL_SERVER_ERROR);
-        let response = http::Response::builder()
-            .status(status)
-            .header(http::header::CONTENT_TYPE, "text/html; charset=utf-8")
-            .body(body)
-            .map_err(|e| {
-                ksbh_types::prelude::ProxyProviderError::InternalErrorDetailed(e.to_string())
-            })?;
+        // Up to `upstream_retries` more attempts, each selecting a backend again.
+        error.set_retry(session.req_header().method.is_idempotent());
 
-        session.write_response(response).await?;
-        Ok(true)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn normalize_cookie_header_for_upstream_merges_multiple_headers() {
-        let mut request =
-            pingora_http::RequestHeader::build_no_case(http::Method::GET, b"/", Some(4))
-                .expect("request build should succeed");
-        request
-            .append_header(http::header::COOKIE, "ksbh=abc")
-            .expect("append cookie should succeed");
-        request
-            .append_header(http::header::COOKIE, "authentik_session=def")
-            .expect("append cookie should succeed");
-
-        super::ProxyService::normalize_cookie_header_for_upstream(&mut request)
-            .expect("normalization should succeed");
-
-        let cookies: Vec<&http::HeaderValue> = request
-            .headers
-            .get_all(http::header::COOKIE)
-            .iter()
-            .collect();
-        assert_eq!(cookies.len(), 1);
-        assert_eq!(
-            cookies[0].to_str().expect("cookie must be utf-8"),
-            "ksbh=abc; authentik_session=def"
-        );
+        error
     }
 
-    #[test]
-    fn compose_forwarded_header_value_ignores_untrusted_existing_value() {
-        let mut headers = http::HeaderMap::new();
-        headers.insert(
-            crate::constants::HEADER_X_FORWARDED_FOR,
-            http::HeaderValue::from_static("198.51.100.9"),
-        );
+    async fn upstream_response_filter(
+        &self,
+        session: &mut Session,
+        upstream_response: &mut ResponseHeader,
+        ctx: &mut Self::CTX,
+    ) -> PingoraResult<()> {
+        // A backend that switches protocols unasked would turn the connection into a raw pipe.
+        if upstream_response.status == http::StatusCode::SWITCHING_PROTOCOLS
+            && !session.is_upgrade_req()
+        {
+            return Err(pingora_core::Error::explain(
+                pingora_core::ErrorType::HTTPStatus(502),
+                "backend switched protocols for a request that did not ask for it",
+            )
+            .into_up());
+        }
 
-        let appended = super::ProxyService::compose_forwarded_header_value(
-            headers.get(crate::constants::HEADER_X_FORWARDED_FOR),
-            "203.0.113.8",
-            false,
-        );
+        if let Some(selected) = &ctx.selected_upstream {
+            selected.service.observe_success(&selected.backend);
+        }
 
-        assert_eq!(appended, "203.0.113.8");
+        Ok(())
     }
 
-    #[test]
-    fn compose_forwarded_header_value_appends_for_trusted_proxy() {
-        let mut headers = http::HeaderMap::new();
-        headers.insert(
-            crate::constants::HEADER_X_FORWARDED_FOR,
-            http::HeaderValue::from_static("198.51.100.9"),
-        );
+    fn error_while_proxy(
+        &self,
+        peer: &HttpPeer,
+        session: &mut Session,
+        error: Box<pingora::Error>,
+        ctx: &mut Self::CTX,
+        client_reused: bool,
+    ) -> Box<pingora::Error> {
+        // Any upstream transport failure during the response counts.
+        // An HTTP status is a response, not a transport failure.
+        if error.esource() == &pingora::ErrorSource::Upstream
+            && !matches!(error.etype(), pingora::ErrorType::HTTPStatus(_))
+            && let Some(selected) = &ctx.selected_upstream
+        {
+            selected.service.observe_failure(&selected.backend);
+        }
 
-        let appended = super::ProxyService::compose_forwarded_header_value(
-            headers.get(crate::constants::HEADER_X_FORWARDED_FOR),
-            "203.0.113.8",
-            true,
-        );
+        let mut error = error.more_context(format!("Peer: {peer}"));
 
-        assert_eq!(appended, "198.51.100.9, 203.0.113.8");
-    }
+        if !session.req_header().method.is_idempotent() || session.as_ref().retry_buffer_truncated()
+        {
+            error.set_retry(false);
+        } else {
+            error.retry.decide_reuse(client_reused);
+        }
 
-    #[test]
-    fn forwarded_entry_formats_ipv6_and_quotes_host_and_proto() {
-        let entry = super::ProxyService::forwarded_header_entry(
-            Some("2001:db8::1".parse().expect("parse IPv6 address")),
-            "https",
-            "example.test:443",
-        );
-
-        assert_eq!(
-            entry,
-            "for=\"[2001:db8::1]\";proto=\"https\";host=\"example.test:443\""
-        );
+        error
     }
 }

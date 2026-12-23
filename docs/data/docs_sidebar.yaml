@@ -1,31 +1,35 @@
 - path: docs/getting-started/_index.md
   pages:
-    - path: docs/getting-started/quick-start/_index.md
-    - path: docs/getting-started/installation/_index.md
-    - path: docs/getting-started/running/_index.md
+    - path: /docs/getting-started/quick-start
+    - path: /docs/getting-started/installation
+    - path: /docs/getting-started/running
 - path: docs/configuration/_index.md
   pages:
-    - path: docs/configuration/yaml-config/_index.md
-    - path: docs/configuration/env-variables/_index.md
-    - path: docs/configuration/providers/_index.md
-    - path: docs/configuration/reference/_index.md
+    - path: /docs/configuration/yaml-config
+    - path: /docs/configuration/env-variables
+    - path: /docs/configuration/providers
+    - path: /docs/configuration/reference
+    - path: /docs/configuration/https-redirect
+    - path: /docs/configuration/compression
 - path: docs/modules/_index.md
   pages:
-    - path: docs/modules/configuration/_index.md
-    - path: docs/modules/proof-of-work/_index.md
-    - path: docs/modules/rate-limit/_index.md
-    - path: docs/modules/oidc/_index.md
-    - path: docs/modules/http-to-https/_index.md
-    - path: docs/modules/robots-txt/_index.md
+    - path: /docs/modules/configuration
+    - path: /docs/modules/proof-of-work
+    - path: /docs/modules/ban-list
+    - path: /docs/modules/ip-filter
+    - path: /docs/modules/rate-limit
+    - path: /docs/modules/scanner
+    - path: /docs/modules/oidc
+    - path: /docs/modules/robots-txt
 - path: docs/deployment/_index.md
   pages:
-    - path: docs/deployment/docker/_index.md
-    - path: docs/deployment/kubernetes/_index.md
-    - path: docs/deployment/crds/_index.md
-    - path: docs/deployment/production/_index.md
+    - path: /docs/deployment/docker
+    - path: /docs/deployment/kubernetes
+    - path: /docs/deployment/crds
+    - path: /docs/deployment/production
 - path: docs/module-development/_index.md
   pages:
-    - path: docs/module-development/getting-started/_index.md
-    - path: docs/module-development/module-result/_index.md
-    - path: docs/module-development/sdk-reference/_index.md
-    - path: docs/module-development/examples/_index.md
+    - path: /docs/module-development/getting-started
+    - path: /docs/module-development/module-result
+    - path: /docs/module-development/sdk-reference
+    - path: /docs/module-development/examples

@@ -1,0 +1,20 @@
+# A module answers without touching the backend.
+name: robots-txt
+rate: 2000
+path: /robots.txt
+provider:
+  certificates: []
+  modules:
+    - name: robots
+      type: robots-dot-txt
+      weight: 0
+      capabilities: [logging]
+      config:
+        content: {literal: "User-agent: *"}
+  ingresses:
+    - name: bench
+      modules: [robots]
+      paths:
+        - path: /
+          type: prefix
+          target: {service: {host: 127.0.0.1, port: UPSTREAM}}

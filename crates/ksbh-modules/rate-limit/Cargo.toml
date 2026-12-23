@@ -4,15 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-bytes = { workspace = true }
-http = { workspace = true }
-tracing = { workspace = true }
-thiserror = { workspace = true }
-anyhow = { workspace = true }
-
-# KSBH
 ksbh-modules-sdk = { path = "../../ksbh-modules-sdk/" }
-ksbh-core = { path = "../../ksbh-core/" }
+
+[lints]
+workspace = true

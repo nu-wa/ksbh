@@ -1,26 +1,27 @@
-pub mod hosts;
-pub mod ingress;
-pub mod ingress_recipe;
+pub mod host;
+pub mod modules;
 pub mod path_type;
-pub mod request_match;
-pub mod router;
-pub mod service_backend;
+pub mod route;
+pub mod route_table;
+pub mod route_target;
 
-pub use hosts::{GlobalConfig, HostConfiguration, HostPaths, HostRegistry};
-pub use ingress_recipe::{
-    Backend, HostRules, IngressData, IngressRecipe, IngressRecipeError, IngressRule, ModuleData,
-    TlsData,
-};
+pub use ksbh_modules_runtime::prelude::ModuleConfig;
+
+pub use host::{HostMatch, HostRoutes};
+pub use modules::{ConfiguredModule, ModuleChain, ModuleDefinition, ModuleScope, ModuleSelection};
 pub use path_type::PathType;
-pub use request_match::RequestMatch;
-pub use router::{
-    IngressModuleConfig, Router, RuntimeIngressSnapshot, RuntimeModuleSnapshot,
-    RuntimeStateSnapshot, router_reader::RouterReader, router_writer::RouterWriter,
+pub use route::{MatchedRoute, Route, RouteDefinition};
+pub use route_table::RouteTable;
+pub use route_target::{
+    RouteTarget, RouteTargetDefinition, ServiceDefinition, ServiceEndpoint, ServiceTarget,
+    UpstreamTls,
 };
-pub use service_backend::{Upstream, RoutingDestination};
 
-#[cfg(test)]
-pub mod test_utils;
-
-#[cfg(test)]
-mod tests;
+/// Errors related to routing
+#[derive(Debug, thiserror::Error)]
+pub enum RoutingError {
+    #[error("configuration is invalid ({0})")]
+    InvalidDefinition(String),
+    #[error("route conflict {0:?}")]
+    RouteConflict(Box<route::RouteDefinition>),
+}

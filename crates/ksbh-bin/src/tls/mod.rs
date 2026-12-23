@@ -1,130 +1,70 @@
+pub(crate) mod ja4;
+use ksbh_core::{certs::Certificate, runtime::Snapshot};
 pub struct DynamicTLS {
-    certs: ksbh_core::certs::CertsReader,
+    snapshot: Snapshot,
+    fallback: Certificate,
 }
 
 impl DynamicTLS {
-    pub fn new(certs: ksbh_core::certs::CertsReader) -> Self {
-        Self { certs }
+    pub fn new(snapshot: Snapshot, fallback: Certificate) -> Self {
+        Self { snapshot, fallback }
     }
 }
 
-static DEFAULT_CERT: ::std::sync::LazyLock<Option<ksbh_core::certs::Certificate>> =
-    ::std::sync::LazyLock::new(load_default_cert);
-
-fn load_default_cert() -> Option<ksbh_core::certs::Certificate> {
-    let cert_file = ::std::env::var("KSBH__TLS__DEFAULT_CERT_FILE")
-        .unwrap_or_else(|_| "/app/config/default-tls.crt".to_string());
-    let key_file = ::std::env::var("KSBH__TLS__DEFAULT_KEY_FILE")
-        .unwrap_or_else(|_| "/app/config/default-tls.key".to_string());
-
-    let cert_pem = match ::std::fs::read(&cert_file) {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::error!(
-                "failed to read fallback certificate file '{}': {}",
-                cert_file,
-                err
-            );
-            return None;
-        }
-    };
-    let key_pem = match ::std::fs::read(&key_file) {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::error!("failed to read fallback key file '{}': {}", key_file, err);
-            return None;
-        }
+/// Sets the leaf, key, and intermediates on the handshake. Returns `false`
+/// when OpenSSL rejects any part, so the caller can try another certificate.
+fn apply_certificate(ssl: &mut pingora::tls::ssl::SslRef, cert: &Certificate) -> bool {
+    let Some(leaf) = cert.certificate_chain.first() else {
+        return false;
     };
 
-    let key = match pingora::tls::pkey::PKey::private_key_from_pem(&key_pem) {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::error!(
-                "failed to parse fallback private key from '{}': {}",
-                key_file,
-                err
-            );
-            return None;
-        }
-    };
-    let cert_chain = match pingora::tls::x509::X509::stack_from_pem(&cert_pem) {
-        Ok(v) => v,
-        Err(err) => {
-            tracing::error!(
-                "failed to parse fallback certificate chain from '{}': {}",
-                cert_file,
-                err
-            );
-            return None;
-        }
-    };
-    if cert_chain.is_empty() {
-        tracing::error!("fallback certificate chain from '{}' is empty", cert_file);
-        return None;
+    if let Err(error) = pingora::tls::ext::ssl_use_certificate(ssl, leaf) {
+        tracing::error!(?error, "failed to set leaf certificate");
+        return false;
     }
 
-    Some((
-        ::std::sync::Arc::new(key),
-        ::std::sync::Arc::new(cert_chain),
-    ))
+    if let Err(error) = pingora::tls::ext::ssl_use_private_key(ssl, cert.private_key.as_ref()) {
+        tracing::error!(?error, "failed to set private key");
+        return false;
+    }
+
+    for intermediate in cert.certificate_chain.iter().skip(1) {
+        if let Err(error) = ssl.add_chain_cert(intermediate.clone()) {
+            tracing::error!(?error, "failed to set intermediate certificate");
+            return false;
+        }
+    }
+
+    true
 }
 
 #[async_trait::async_trait]
 impl pingora::listeners::TlsAccept for DynamicTLS {
     async fn certificate_callback(&self, ssl: &mut pingora::tls::ssl::SslRef) {
-        ssl.set_security_level(1);
-
         let sni = ssl
             .servername(pingora::tls::ssl::NameType::HOST_NAME)
             .map(|s| s.to_string());
-        let cert_data = match sni.as_ref() {
-            Some(s) => self.certs.get_cert(s).await,
-            None => None,
-        };
 
-        let fallback_cert = DEFAULT_CERT.as_ref();
-        let (private_key, cert_chain) = match cert_data.as_ref().or(fallback_cert) {
-            Some(cert) => (cert.0.as_ref(), cert.1.as_ref()),
-            None => {
-                tracing::error!(
-                    "no certificate available for TLS handshake (sni='{}')",
-                    sni.as_deref().unwrap_or("unknown/no-sni")
-                );
+        let snapshot = self.snapshot.load_full();
+
+        let selected = match sni.as_deref().map(|name| snapshot.certificates.find(name)) {
+            None => None,
+            Some(Ok(cert)) => cert,
+            Some(Err(error)) => {
+                // Leaving no certificate set makes the handshake fail.
+                tracing::warn!(?error, "rejecting handshake with malformed SNI");
                 return;
             }
         };
 
-        let sni_str = sni.as_deref().unwrap_or("unknown/no-sni");
-
-        if let Some(leaf) = cert_chain.first()
-            && let Err(e) = pingora::tls::ext::ssl_use_certificate(ssl, leaf)
+        if let Some(cert) = selected
+            && apply_certificate(ssl, &cert)
         {
-            tracing::error!(
-                "There was an error setting leaf certificate for {}, '{}'",
-                sni_str,
-                e
-            );
             return;
         }
 
-        if let Err(e) = pingora::tls::ext::ssl_use_private_key(ssl, private_key) {
-            tracing::error!(
-                "There was an error setting certificate for {}, '{}'",
-                sni_str,
-                e
-            );
-            return;
-        }
-
-        for intermediate in cert_chain.iter().skip(1) {
-            if let Err(e) = ssl.add_chain_cert(intermediate.clone()) {
-                tracing::error!(
-                    "There was an error setting intermediate certificate for {}, '{}'",
-                    sni_str,
-                    e
-                );
-                return;
-            };
+        if !apply_certificate(ssl, &self.fallback) {
+            tracing::error!("fallback certificate could not be applied, failing handshake");
         }
     }
 }
