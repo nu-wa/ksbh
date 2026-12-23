@@ -93,6 +93,9 @@ jobs:
 
       - name: Build the release image
         run: docker build --file docker/build/release.Dockerfile --tag "ksbh:ci-${{ forge.run_id }}" .
+        env:
+          # The runner mounts the Docker config read-only, and buildx keeps its state there.
+          BUILDX_CONFIG: /tmp/buildx
 
       - name: Copy the binary out of the image
         run: |
