@@ -18,21 +18,13 @@ concurrency:
 
 env:
   NO_COLOR: "1"
-  # The images set RUSTC_WRAPPER=sccache. The bucket keeps its cache between jobs and runs.
-  SCCACHE_BUCKET: ${{ secrets.SCCACHE_BUCKET }}
-  SCCACHE_REGION: ${{ secrets.SCCACHE_REGION }}
-  SCCACHE_ENDPOINT: ${{ secrets.SCCACHE_ENDPOINT }}
-  SCCACHE_S3_USE_SSL: ${{ secrets.SCCACHE_S3_USE_SSL }}
-  SCCACHE_S3_ENABLE_VIRTUAL_HOST_STYLE: ${{ secrets.SCCACHE_S3_ENABLE_VIRTUAL_HOST_STYLE }}
-  SCCACHE_S3_KEY_PREFIX: ksbh
-  AWS_REGION: ${{ secrets.SCCACHE_REGION }}
-  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
-  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+  # The images set RUSTC_WRAPPER=sccache. Its folder is kept in the runner's cache.
+  SCCACHE_CACHE_SIZE: 3G
 
 jobs:
-  check:
-    # The runner is self-hosted, so code from a fork must not run on it. `build` has the same
-    # condition, and every other job needs one of these two, so it is skipped with them.
+  lint:
+    # The runner is self-hosted, so code from a fork must not run on it. `unit-tests`, `xtask` and
+    # `build` have the same condition, and every other job needs one of them, so it is skipped too.
     if: ${{ forge.event_name != 'pull_request' || forge.event.pull_request.head.repo.full_name == forge.repository }}
     runs-on: cocaine
     timeout-minutes: 45
@@ -50,7 +42,7 @@ jobs:
           # The default token belongs to Forgejo, and GitHub would refuse it.
           github_token: ""
 
-      # Only this job saves the cache. The others read it.
+      # Only this job saves the cargo downloads. The others read them.
       - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
@@ -59,23 +51,116 @@ jobs:
           key: cargo-registry-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-registry-
 
+      - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/sccache
+          key: sccache-lint-${{ hashFiles('Cargo.lock', 'mise.toml', '.cargo/config.toml') }}
+          restore-keys: sccache-lint-
+
       - name: Format
         run: mise run fmt:check
 
+      # The task also checks vendor/, which the `xtask` job does.
       - name: Lint
-        run: mise run lint
+        run: mise run --skip-deps lint
+
+      - name: Known vulnerabilities in dependencies
+        run: mise run audit
+
+      - name: Compiler cache statistics
+        if: ${{ always() }}
+        run: sccache --show-stats
+
+  unit-tests:
+    if: ${{ forge.event_name != 'pull_request' || forge.event.pull_request.head.repo.full_name == forge.repository }}
+    runs-on: cocaine
+    timeout-minutes: 45
+    container:
+      image: ${{ vars.HARBOR_HOST }}/registry/act-rust-kind-playwright:latest
+      credentials:
+        username: ${{ secrets.HARBOR_USERNAME }}
+        password: ${{ secrets.HARBOR_PASSWORD }}
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Every tool the job needs comes from mise.toml.
+      - uses: https://github.com/jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          # The default token belongs to Forgejo, and GitHub would refuse it.
+          github_token: ""
+
+      - uses: https://data.forgejo.org/actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-registry-
+
+      - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/sccache
+          key: sccache-unit-tests-${{ hashFiles('Cargo.lock', 'mise.toml', '.cargo/config.toml') }}
+          restore-keys: sccache-unit-tests-
 
       - name: Unit tests
         run: mise run test:unit
 
-      - name: CRD is up to date
-        run: mise run crd:check
+      - name: Compiler cache statistics
+        if: ${{ always() }}
+        run: sccache --show-stats
+
+  # The test tool, compiled once for every lane below.
+  xtask:
+    if: ${{ forge.event_name != 'pull_request' || forge.event.pull_request.head.repo.full_name == forge.repository }}
+    runs-on: cocaine
+    timeout-minutes: 45
+    container:
+      image: ${{ vars.HARBOR_HOST }}/registry/act-rust-kind-playwright:latest
+      credentials:
+        username: ${{ secrets.HARBOR_USERNAME }}
+        password: ${{ secrets.HARBOR_PASSWORD }}
+    env:
+      # Keeps the artifact small.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Every tool the job needs comes from mise.toml.
+      - uses: https://github.com/jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          # The default token belongs to Forgejo, and GitHub would refuse it.
+          github_token: ""
+
+      - uses: https://data.forgejo.org/actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-registry-
+
+      - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/sccache
+          key: sccache-xtask-${{ hashFiles('Cargo.lock', 'mise.toml', '.cargo/config.toml') }}
+          restore-keys: sccache-xtask-
+
+      - name: Build
+        run: cargo build --package xtask
+
+      - name: vendor/ is Pingora plus our patches
+        run: mise exec -- target/debug/xtask pingora
 
       - name: Helm chart
-        run: mise run chart
+        run: mise exec -- target/debug/xtask chart
 
-      - name: Known vulnerabilities in dependencies
-        run: mise run audit
+      - uses: https://data.forgejo.org/actions/upload-artifact@c24449f33cd45d4826c6702db7e49f7cdb9b551d # v3.2.1-node20
+        with:
+          name: xtask
+          path: target/debug/xtask
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Compiler cache statistics
         if: ${{ always() }}
@@ -117,7 +202,7 @@ jobs:
           retention-days: 1
 
   e2e-binary:
-    needs: build
+    needs: [build, xtask]
     runs-on: cocaine
     timeout-minutes: 60
     container:
@@ -133,38 +218,31 @@ jobs:
         with:
           # The default token belongs to Forgejo, and GitHub would refuse it.
           github_token: ""
-
-      - uses: https://data.forgejo.org/actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-registry-
 
       - uses: https://data.forgejo.org/actions/download-artifact@246d7188e736d3686f6d19628d253ede9697bd55 # v3-node20
         with:
           name: ksbh
           path: prebuilt
 
+      - uses: https://data.forgejo.org/actions/download-artifact@246d7188e736d3686f6d19628d253ede9697bd55 # v3-node20
+        with:
+          name: xtask
+          path: prebuilt
+
       # Artifacts lose the executable bit.
-      - run: chmod +x prebuilt/ksbh
+      - run: chmod +x prebuilt/ksbh prebuilt/xtask
 
       - name: End-to-end tests against the binary
-        run: mise run e2e:binary
+        run: mise exec -- prebuilt/xtask e2e binary
         env:
           KSBH_BINARY: prebuilt/ksbh
-
-      - name: Compiler cache statistics
-        if: ${{ always() }}
-        run: sccache --show-stats
 
       - name: KSBH log
         if: ${{ failure() }}
         run: tail -n 200 target/e2e/ksbh.log || true
 
   e2e-kind:
-    needs: build
+    needs: [build, xtask]
     runs-on: cocaine
     timeout-minutes: 60
     container:
@@ -181,16 +259,16 @@ jobs:
           # The default token belongs to Forgejo, and GitHub would refuse it.
           github_token: ""
 
-      - uses: https://data.forgejo.org/actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: https://data.forgejo.org/actions/download-artifact@246d7188e736d3686f6d19628d253ede9697bd55 # v3-node20
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-registry-
+          name: xtask
+          path: prebuilt
+
+      # Artifacts lose the executable bit.
+      - run: chmod +x prebuilt/xtask
 
       - name: End-to-end tests against the Helm chart
-        run: mise run e2e:kind
+        run: mise exec -- prebuilt/xtask e2e kind
         env:
           KSBH_IMAGE: ksbh:ci-${{ forge.run_id }}
 
@@ -199,10 +277,6 @@ jobs:
         run: docker image rm "$KSBH_IMAGE"
         env:
           KSBH_IMAGE: ksbh:ci-${{ forge.run_id }}
-
-      - name: Compiler cache statistics
-        if: ${{ always() }}
-        run: sccache --show-stats
 
       - name: KSBH log
         if: ${{ failure() }}
@@ -213,7 +287,7 @@ jobs:
         run: mise exec -- kind delete cluster --name ksbh-e2e
 
   drills:
-    needs: build
+    needs: [build, xtask]
     strategy:
       fail-fast: false
       matrix:
@@ -235,6 +309,7 @@ jobs:
           # The default token belongs to Forgejo, and GitHub would refuse it.
           github_token: ""
 
+      # For the small Wasm modules that the drills compile.
       - uses: https://data.forgejo.org/actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
@@ -248,24 +323,25 @@ jobs:
           name: ksbh
           path: prebuilt
 
+      - uses: https://data.forgejo.org/actions/download-artifact@246d7188e736d3686f6d19628d253ede9697bd55 # v3-node20
+        with:
+          name: xtask
+          path: prebuilt
+
       # Artifacts lose the executable bit.
-      - run: chmod +x prebuilt/ksbh
+      - run: chmod +x prebuilt/ksbh prebuilt/xtask
 
       - name: Failure drills against the release binary
-        run: mise run drill --group ${{ matrix.group }}
+        run: mise exec -- prebuilt/xtask drill --group ${{ matrix.group }}
         env:
           KSBH_BINARY: prebuilt/ksbh
-
-      - name: Compiler cache statistics
-        if: ${{ always() }}
-        run: sccache --show-stats
 
       - name: KSBH logs
         if: ${{ failure() }}
         run: tail -n 100 target/drill/*/ksbh.log || true
 
   e2e-authentik:
-    needs: build
+    needs: [build, xtask]
     runs-on: cocaine
     timeout-minutes: 60
     container:
@@ -282,30 +358,23 @@ jobs:
           # The default token belongs to Forgejo, and GitHub would refuse it.
           github_token: ""
 
-      - uses: https://data.forgejo.org/actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-registry-
-
       - uses: https://data.forgejo.org/actions/download-artifact@246d7188e736d3686f6d19628d253ede9697bd55 # v3-node20
         with:
           name: ksbh
           path: prebuilt
 
+      - uses: https://data.forgejo.org/actions/download-artifact@246d7188e736d3686f6d19628d253ede9697bd55 # v3-node20
+        with:
+          name: xtask
+          path: prebuilt
+
       # Artifacts lose the executable bit.
-      - run: chmod +x prebuilt/ksbh
+      - run: chmod +x prebuilt/ksbh prebuilt/xtask
 
       - name: End-to-end tests against Authentik
-        run: mise run e2e:authentik
+        run: mise exec -- prebuilt/xtask e2e authentik
         env:
           KSBH_BINARY: prebuilt/ksbh
-
-      - name: Compiler cache statistics
-        if: ${{ always() }}
-        run: sccache --show-stats
 
       - name: KSBH log
         if: ${{ failure() }}
@@ -313,7 +382,8 @@ jobs:
 
   publish:
     needs:
-      - check
+      - lint
+      - unit-tests
       - drills
       - e2e-authentik
       - e2e-binary
