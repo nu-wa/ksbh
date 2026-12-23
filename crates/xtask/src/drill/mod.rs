@@ -22,12 +22,9 @@ mod stalls;
 mod static_files;
 mod streams;
 mod traffic;
+pub mod wasm;
 
 use ::std::{collections::VecDeque, future::Future, pin::Pin, sync::Mutex};
-
-use xshell::{Shell, cmd};
-
-use crate::{REPO_ROOT, bench::guests};
 
 type Drill = fn() -> Pin<Box<dyn Future<Output = anyhow::Result<()>>>>;
 
@@ -179,38 +176,7 @@ pub fn run(filter: Option<&str>, group: Option<&str>) -> anyhow::Result<()> {
         "the drill group is `together` or `alone`"
     );
     let binary = crate::build::test_binary()?;
-    let shell = Shell::new()?;
-    shell.change_dir(REPO_ROOT);
-    let modules = ::std::path::Path::new(REPO_ROOT).join("target/drill/modules");
-    guests::prepare(&modules)?;
-    cmd!(shell, "cargo build --target wasm32-wasip2 --release --manifest-path crates/xtask/drill-module/Cargo.toml --target-dir target/drill/guest").run()?;
-    shell.copy_file(
-        "target/drill/guest/wasm32-wasip2/release/misbehave.wasm",
-        modules.join("misbehave.wasm"),
-    )?;
-    cmd!(shell, "cargo build --target wasm32-wasip2 --release --features body --manifest-path crates/xtask/drill-module/Cargo.toml --target-dir target/drill/guest-body").run()?;
-    shell.copy_file(
-        "target/drill/guest-body/wasm32-wasip2/release/misbehave.wasm",
-        modules.join("misbehave-body.wasm"),
-    )?;
-
-    cmd!(shell, "cargo build --target wasm32-wasip2 --release --features response --manifest-path crates/xtask/drill-module/Cargo.toml --target-dir target/drill/guest-response").run()?;
-    shell.copy_file(
-        "target/drill/guest-response/wasm32-wasip2/release/misbehave.wasm",
-        modules.join("misbehave-response.wasm"),
-    )?;
-
-    cmd!(shell, "cargo build --target wasm32-wasip2 --release --features files --manifest-path crates/xtask/drill-module/Cargo.toml --target-dir target/drill/guest-files").run()?;
-    shell.copy_file(
-        "target/drill/guest-files/wasm32-wasip2/release/misbehave.wasm",
-        modules.join("misbehave-files.wasm"),
-    )?;
-
-    cmd!(shell, "cargo build --target wasm32-wasip2 --release --features database --manifest-path crates/xtask/drill-module/Cargo.toml --target-dir target/drill/guest-database").run()?;
-    shell.copy_file(
-        "target/drill/guest-database/wasm32-wasip2/release/misbehave.wasm",
-        modules.join("misbehave-database.wasm"),
-    )?;
+    wasm::prepare()?;
 
     // Drills with containers share fixed ports, so they run one after another. Drills that
     // measure time, memory or load run alone, after everything else.

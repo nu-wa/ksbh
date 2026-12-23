@@ -97,6 +97,8 @@ pub enum Command {
         #[facet(args::named)]
         group: Option<String>,
     },
+    /// Build the Wasm modules that the e2e tests and drills load into target/drill/modules, for CI
+    DrillModules,
     /// Run load benchmarks; optionally only the scenario with this name
     Bench {
         /// Only scenarios whose name contains this, or `compare` to compare the last two saved runs
@@ -152,6 +154,7 @@ fn main() -> anyhow::Result<()> {
         Command::HelmRepo => helm_repo::run(&xshell::Shell::new()?, true),
         Command::Publish { dry_run } => publish::run(dry_run),
         Command::Drill { name, group } => drill::run(name.as_deref(), group.as_deref()),
+        Command::DrillModules => drill::wasm::prepare(),
         Command::Bench {
             scenario,
             binary,
