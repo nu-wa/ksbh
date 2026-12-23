@@ -22,6 +22,8 @@ export default function () {
   const host = __ITER % 2 ? 'plain.test' : 'modules.test';
   const response = http.get(`http://127.0.0.1:${__ENV.KSBH_PORT}/page/${user}`, {
     headers: { Host: host, 'X-User': user },
+    // Without one name for all URLs, k6 keeps metrics for each of them and uses over 7 GB.
+    tags: { name: 'page' },
   });
   const answered = check(response, { 'answered 200': (r) => r.status === 200 });
   if (answered && response.body !== `backend user=${user} path=/page/${user}`) {
