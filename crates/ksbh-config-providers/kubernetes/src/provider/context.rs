@@ -1,6 +1,6 @@
 use ::std::{collections::HashMap, sync::Arc};
 
-use k8s_openapi::api::{core::v1::Service, networking::v1::Ingress};
+use k8s_openapi::api::networking::v1::Ingress;
 use ksbh_core::{
     certs::CertificateId,
     runtime::{RuntimeState, SourceId},
@@ -23,7 +23,6 @@ pub(super) struct Context {
     pub(super) ingress_class: String,
     pub(super) retry_interval: Duration,
     pub(super) runtime: Arc<RuntimeState>,
-    pub(super) services: Store<Service>,
     pub(super) ingresses: Store<Ingress>,
     pub(super) applied: Arc<Mutex<HashMap<ObjectKey, Applied>>>,
 }

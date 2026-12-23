@@ -1,6 +1,9 @@
 use ::std::{collections::BTreeMap, sync::Arc};
 
-use k8s_openapi::api::{core::v1::Secret, networking::v1::Ingress};
+use k8s_openapi::api::{
+    core::v1::{Secret, Service},
+    networking::v1::Ingress,
+};
 use ksbh_core::{
     certs::CertificateId,
     runtime::{RuntimeUpdate, SourceId},
@@ -73,12 +76,27 @@ pub(super) async fn reconcile(
         secrets.insert(secret_name.to_string(), secret);
     }
 
+    // Read from the API, not from a cache: a cache can lag behind the watch event that started this
+    // reconcile, and nothing would reconcile again once it caught up.
+    let service_api: Api<Service> = Api::namespaced(ctx.client.clone(), &namespace);
+    let mut services = BTreeMap::new();
+
+    for name in ingress.spec.iter().flat_map(translate::service_names) {
+        if services.contains_key(name) {
+            continue;
+        }
+
+        if let Some(service) = service_api.get_opt(name).await? {
+            services.insert(name.to_string(), service);
+        }
+    }
+
     let translated = match translate::translate(
         &ingress,
         &namespace,
         source.clone(),
         order,
-        &ctx.services,
+        &services,
         &secrets,
     ) {
         Ok(translated) => translated,

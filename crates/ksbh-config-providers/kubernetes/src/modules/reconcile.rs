@@ -9,7 +9,7 @@ use ksbh_core::{
 use kube::{
     Api,
     core::{Selector, SelectorExt},
-    runtime::{controller::Action, reflector::ObjectRef},
+    runtime::controller::Action,
 };
 
 use super::ModuleContext;
@@ -127,10 +127,11 @@ async fn outcome(
                 )));
             }
         };
-        let labels = ctx
-            .namespaces
-            .get(&ObjectRef::<Namespace>::new(&ctx.ksbh_namespace))
-            .and_then(|namespace| namespace.metadata.labels.clone())
+        // Read from the API: a cache can lag behind the event that started this reconcile.
+        let labels = Api::<Namespace>::all(ctx.client.clone())
+            .get_opt(&ctx.ksbh_namespace)
+            .await?
+            .and_then(|namespace| namespace.metadata.labels)
             .unwrap_or_default();
         if !selector.matches(&labels) {
             return Ok(Outcome::Remove);

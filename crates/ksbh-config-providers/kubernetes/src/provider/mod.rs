@@ -3,17 +3,9 @@ use ::std::{
     sync::Arc,
 };
 
-use futures::StreamExt;
-use k8s_openapi::api::{
-    core::v1::{Namespace, Service},
-    networking::v1::Ingress,
-};
+use k8s_openapi::api::networking::v1::Ingress;
 use ksbh_core::{modules::ModuleConfiguration, runtime::RuntimeState};
-use kube::{
-    Api,
-    api::ListParams,
-    runtime::{WatchStreamExt, reflector, watcher},
-};
+use kube::{Api, api::ListParams};
 use tokio::{sync::Mutex, time::Duration};
 
 use self::context::{Applied, Context, ObjectKey};
@@ -83,52 +75,6 @@ impl KubeConfigProvider {
     async fn run_controllers(&self) {
         let ksbh_namespace = self.client.default_namespace().to_string();
 
-        let (services, service_writer) = reflector::store::<Service>();
-        let service_api = match &self.watch_namespace {
-            Some(namespace) => Api::<Service>::namespaced(self.client.clone(), namespace),
-            None => Api::<Service>::all(self.client.clone()),
-        };
-
-        // Keeps the Service cache current for the life of these controllers.
-        let service_cache = tokio::spawn(
-            reflector::reflector(
-                service_writer,
-                watcher::watcher(service_api, watcher::Config::default()).default_backoff(),
-            )
-            .for_each(|event| {
-                if let Err(error) = event {
-                    tracing::warn!(%error, "cannot watch Services, retrying");
-                }
-                ::std::future::ready(())
-            }),
-        );
-
-        // Reconciling before the Service cache is synced would publish routes
-        // as unavailable (503) for Services that exist but are not yet cached.
-        if services.wait_until_ready().await.is_err() {
-            tracing::error!("Service cache writer stopped before its first sync");
-            service_cache.abort();
-            return;
-        }
-
-        // The KSBH namespace carries the labels that `namespaceSelector` tests.
-        let (namespaces, namespace_writer) = reflector::store::<Namespace>();
-        let namespace_config =
-            watcher::Config::default().fields(&format!("metadata.name={ksbh_namespace}"));
-        let namespace_cache = tokio::spawn(
-            reflector::reflector(
-                namespace_writer,
-                watcher::watcher(Api::<Namespace>::all(self.client.clone()), namespace_config)
-                    .default_backoff(),
-            )
-            .for_each(|event| {
-                if let Err(error) = event {
-                    tracing::warn!(%error, "cannot watch Namespaces, retrying");
-                }
-                ::std::future::ready(())
-            }),
-        );
-
         let ingress_controller = ingress::build(&self.client, &self.watch_namespace);
 
         let module_controller =
@@ -139,7 +85,6 @@ impl KubeConfigProvider {
             ingress_class: self.ingress_class.clone(),
             retry_interval: self.retry_interval,
             runtime: Arc::clone(&self.runtime),
-            services,
             ingresses: ingress_controller.store(),
             applied: Arc::clone(&self.applied),
         });
@@ -150,20 +95,12 @@ impl KubeConfigProvider {
             watch_namespace: self.watch_namespace.clone(),
             ksbh_namespace,
             retry_interval: self.retry_interval,
-            namespaces: namespaces.clone(),
             modules: module_controller.store(),
             applied: Arc::clone(&self.module_applied),
         });
 
         // Listeners open on readiness, so every object is reconciled once before that: modules
         // first, so that no route is served without its modules.
-        if namespaces.wait_until_ready().await.is_err() {
-            tracing::error!("Namespace cache writer stopped before its first sync");
-            service_cache.abort();
-            namespace_cache.abort();
-            return;
-        }
-
         let module_api = Api::<ModuleConfiguration>::all(self.client.clone());
         let ingress_api = match &self.watch_namespace {
             Some(namespace) => Api::<Ingress>::namespaced(self.client.clone(), namespace),
@@ -175,8 +112,6 @@ impl KubeConfigProvider {
             Ok(listed) => listed,
             Err(error) => {
                 tracing::error!(%error, "cannot list the configuration objects");
-                service_cache.abort();
-                namespace_cache.abort();
                 return;
             }
         };
@@ -198,8 +133,5 @@ impl KubeConfigProvider {
             () = ingress::run(ingress_controller, ingress_context) => {}
             () = modules::run(module_controller, module_context) => {}
         }
-
-        service_cache.abort();
-        namespace_cache.abort();
     }
 }

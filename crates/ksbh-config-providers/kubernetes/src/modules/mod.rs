@@ -26,7 +26,6 @@ pub(crate) struct ModuleContext {
     pub(crate) watch_namespace: Option<String>,
     pub(crate) ksbh_namespace: String,
     pub(crate) retry_interval: Duration,
-    pub(crate) namespaces: Store<Namespace>,
     pub(crate) modules: Store<ModuleConfiguration>,
     /// Names of modules currently published to the runtime.
     pub(crate) applied: Arc<Mutex<BTreeSet<String>>>,

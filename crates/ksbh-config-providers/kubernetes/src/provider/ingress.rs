@@ -18,7 +18,7 @@ use kube::{
 
 use super::{
     context::{Context, ObjectKey},
-    error, reconcile,
+    error, reconcile, translate,
 };
 
 /// Builds the Ingress controller with Service and TLS Secret watches that map
@@ -58,21 +58,7 @@ pub(super) fn build(
                 .filter(|ingress| ingress.metadata.namespace.as_deref() == Some(&namespace))
                 .filter(|ingress| {
                     ingress.spec.as_ref().is_some_and(|spec| {
-                        let rule_backends = spec
-                            .rules
-                            .iter()
-                            .flatten()
-                            .filter_map(|rule| rule.http.as_ref())
-                            .flat_map(|http| http.paths.iter())
-                            .map(|path| &path.backend);
-                        let default_backend = spec.default_backend.iter();
-
-                        rule_backends.chain(default_backend).any(|backend| {
-                            backend
-                                .service
-                                .as_ref()
-                                .is_some_and(|reference| reference.name == service_name)
-                        })
+                        translate::service_names(spec).any(|name| name == service_name)
                     })
                 })
                 .filter_map(|ingress| ingress.metadata.name.clone())

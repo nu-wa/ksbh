@@ -1,9 +1,10 @@
+use ::std::collections::BTreeMap;
+
 use k8s_openapi::api::{core::v1::Service, networking::v1::IngressBackend};
 use ksbh_core::{
     constants,
     routing::{RouteTargetDefinition, ServiceDefinition, ServiceEndpoint, UpstreamTls},
 };
-use kube::runtime::reflector::{ObjectRef, Store};
 
 use super::TranslateError;
 
@@ -11,7 +12,7 @@ use super::TranslateError;
 /// yet (missing Service, wrong port, unsupported resource) becomes an unavailable
 /// target, which answers 503. A malformed backend is a structural error.
 pub(super) fn resolve(
-    services: &Store<Service>,
+    services: &BTreeMap<String, Service>,
     namespace: &str,
     backend: &IngressBackend,
     tls: Option<&UpstreamTls>,
@@ -27,8 +28,7 @@ pub(super) fn resolve(
 
             let mut http2 = false;
             let endpoint = 'endpoint: {
-                let reference = ObjectRef::<Service>::new(&service.name).within(namespace);
-                let Some(found) = services.get(&reference) else {
+                let Some(found) = services.get(&service.name) else {
                     break 'endpoint None;
                 };
                 let Some(spec) = found.spec.as_ref() else {

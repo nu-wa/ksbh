@@ -6,14 +6,13 @@ use ::std::collections::{BTreeMap, HashSet};
 
 use k8s_openapi::api::{
     core::v1::{Secret, Service},
-    networking::v1::Ingress,
+    networking::v1::{Ingress, IngressSpec},
 };
 use ksbh_core::{
     certs::CertificateDefinition,
     routing::{HostMatch, PathType, RouteDefinition},
     runtime::{FallbackDefinition, SourceDefinition, SourceId},
 };
-use kube::runtime::reflector::Store;
 
 /// Structural problems with an Ingress. Each one keeps the last valid state.
 #[derive(Debug, thiserror::Error)]
@@ -54,12 +53,25 @@ pub(super) fn normalize_host(host: &str) -> String {
         .to_string()
 }
 
+/// Names of the Services an Ingress routes to. A name can appear more than once.
+pub(super) fn service_names(spec: &IngressSpec) -> impl Iterator<Item = &str> {
+    spec.rules
+        .iter()
+        .flatten()
+        .filter_map(|rule| rule.http.as_ref())
+        .flat_map(|http| http.paths.iter())
+        .map(|path| &path.backend)
+        .chain(spec.default_backend.iter())
+        .filter_map(|backend| backend.service.as_ref())
+        .map(|service| service.name.as_str())
+}
+
 pub(super) fn translate(
     ingress: &Ingress,
     namespace: &str,
     source: SourceId,
     order: u64,
-    services: &Store<Service>,
+    services: &BTreeMap<String, Service>,
     secrets: &BTreeMap<String, Option<Secret>>,
 ) -> Result<Translated, TranslateError> {
     let spec = ingress.spec.as_ref().ok_or(TranslateError::MissingSpec)?;
