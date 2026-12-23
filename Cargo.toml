@@ -22,7 +22,6 @@ members = [
 async-trait = "0.1.88"
 hex = "0.4.3"
 ksbh-ui = { path = "./crates/ksbh-ui/" }
-ksbh-core = { path = "./crates/ksbh-core/" }
 ksbh-modules-runtime = { path = "./crates/ksbh-modules-runtime/" }
 notify = "9.0.0"
 dashmap = "6"
