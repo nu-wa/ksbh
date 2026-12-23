@@ -282,7 +282,7 @@ jobs:
 
       - name: KSBH log
         if: ${{ failure() }}
-        run: KUBECONFIG=target/e2e-kind/kubeconfig mise exec -- kubectl logs -A -l app.kubernetes.io/name=ksbh --tail=200 || true
+        run: KUBECONFIG=target/e2e-kind/kubeconfig mise exec -- kubectl logs -n ksbh-e2e -l app.kubernetes.io/name=ksbh --tail=200 || true
 
       - name: Delete the cluster
         if: ${{ always() }}
