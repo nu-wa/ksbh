@@ -77,6 +77,10 @@ jobs:
       - name: Known vulnerabilities in dependencies
         run: mise run audit
 
+      - name: Compiler cache statistics
+        if: ${{ always() }}
+        run: sccache --show-stats
+
   # Every lane below tests this one image, or the binary copied out of it, so KSBH is compiled once.
   # The image stays on the runner's Docker host, where `e2e-kind` finds it.
   build:
@@ -92,8 +96,10 @@ jobs:
       - uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Build the release image
-        run: docker build --file docker/build/release.Dockerfile --tag "ksbh:ci-${{ forge.run_id }}" .
+        run: docker build --file docker/build/release.Dockerfile --build-arg PROFILE --tag "ksbh:ci-${{ forge.run_id }}" .
         env:
+          # Only a release is tested as the slow, fully optimized build that it ships.
+          PROFILE: ${{ startsWith(forge.ref, 'refs/tags/v') && 'release' || 'fast' }}
           # The runner mounts the Docker config read-only, and buildx keeps its state there.
           BUILDX_CONFIG: /tmp/buildx
 
@@ -149,6 +155,10 @@ jobs:
         env:
           KSBH_BINARY: prebuilt/ksbh
 
+      - name: Compiler cache statistics
+        if: ${{ always() }}
+        run: sccache --show-stats
+
       - name: KSBH log
         if: ${{ failure() }}
         run: tail -n 200 target/e2e/ksbh.log || true
@@ -189,6 +199,10 @@ jobs:
         run: docker image rm "$KSBH_IMAGE"
         env:
           KSBH_IMAGE: ksbh:ci-${{ forge.run_id }}
+
+      - name: Compiler cache statistics
+        if: ${{ always() }}
+        run: sccache --show-stats
 
       - name: KSBH log
         if: ${{ failure() }}
@@ -242,6 +256,10 @@ jobs:
         env:
           KSBH_BINARY: prebuilt/ksbh
 
+      - name: Compiler cache statistics
+        if: ${{ always() }}
+        run: sccache --show-stats
+
       - name: KSBH logs
         if: ${{ failure() }}
         run: tail -n 100 target/drill/*/ksbh.log || true
@@ -284,6 +302,10 @@ jobs:
         run: mise run e2e:authentik
         env:
           KSBH_BINARY: prebuilt/ksbh
+
+      - name: Compiler cache statistics
+        if: ${{ always() }}
+        run: sccache --show-stats
 
       - name: KSBH log
         if: ${{ failure() }}

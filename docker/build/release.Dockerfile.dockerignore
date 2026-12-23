@@ -9,3 +9,8 @@
 !vendor/**
 crates/target/
 crates/target/**
+# Cargo needs the manifest and an entry point of every workspace member. Without the rest, a change
+# to the test tooling does not rebuild KSBH.
+crates/xtask/**
+!crates/xtask/Cargo.toml
+!crates/xtask/src/main.rs
