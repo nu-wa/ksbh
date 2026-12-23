@@ -9,6 +9,7 @@ use testcontainers::{
 };
 
 use super::{AUTHENTIK_PORT, HOST};
+use crate::e2e::network::{on_loopback, published};
 
 const IMAGE: &str = "ghcr.io/goauthentik/server";
 const TAG: &str = "2026.8";
@@ -44,7 +45,7 @@ pub async fn start() -> anyhow::Result<[ContainerAsync<GenericImage>; 3]> {
         .with_exposed_port(9000.tcp())
         .with_cmd(["server"])
         .with_network(network)
-        .with_mapped_port(AUTHENTIK_PORT, 9000.tcp())
+        .with_mapped_port(published(AUTHENTIK_PORT)?, 9000.tcp())
         .with_startup_timeout(Duration::from_secs(600));
     let blueprint = format!(
         r#"version: 1
@@ -86,6 +87,7 @@ entries:
     }
     let server = server.start().await?;
     let worker = worker.start().await?;
+    on_loopback(&server, AUTHENTIK_PORT, published(AUTHENTIK_PORT)?).await?;
 
     // Ready once the worker has applied the blueprint, which is when discovery answers.
     let http = reqwest::Client::new();

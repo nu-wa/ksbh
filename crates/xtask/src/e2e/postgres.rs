@@ -18,5 +18,6 @@ pub async fn start() -> anyhow::Result<(ContainerAsync<GenericImage>, u16)> {
         .start()
         .await?;
     let host_port = container.get_host_port_ipv4(PORT.tcp()).await?;
+    super::network::on_loopback(&container, host_port, host_port).await?;
     Ok((container, host_port))
 }

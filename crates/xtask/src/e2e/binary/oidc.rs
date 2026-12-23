@@ -17,6 +17,7 @@ use tokio::{
 use xshell::{Shell, cmd};
 
 use super::client::Client;
+use crate::e2e::network::{on_loopback, published};
 
 const HTTPS_PORT: u16 = 22330;
 const HTTP_PORT: u16 = 22331;
@@ -81,16 +82,19 @@ pub async fn start(dir: &Path, redirect_uri: &str) -> anyhow::Result<ContainerAs
         }],
     });
 
-    Ok(GenericImage::new("ghcr.io/dexidp/dex", "v2.41.1")
+    let dex = GenericImage::new("ghcr.io/dexidp/dex", "v2.41.1")
         .with_wait_for(WaitFor::message_on_stderr("listening on"))
         .with_cmd(["dex", "serve", "/etc/dex/config.yaml"])
-        .with_mapped_port(HTTPS_PORT, 5554.tcp())
-        .with_mapped_port(HTTP_PORT, 5556.tcp())
+        .with_mapped_port(published(HTTPS_PORT)?, 5554.tcp())
+        .with_mapped_port(published(HTTP_PORT)?, 5556.tcp())
         .with_copy_to("/etc/dex/config.yaml", config.to_string().into_bytes())
         .with_copy_to("/etc/dex/tls.crt", ::std::fs::read(dir.join("dex.crt"))?)
         .with_copy_to("/etc/dex/tls.key", ::std::fs::read(dir.join("dex.key"))?)
         .start()
-        .await?)
+        .await?;
+    on_loopback(&dex, HTTPS_PORT, published(HTTPS_PORT)?).await?;
+    on_loopback(&dex, HTTP_PORT, published(HTTP_PORT)?).await?;
+    Ok(dex)
 }
 
 pub fn issuer() -> String {

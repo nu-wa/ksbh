@@ -38,9 +38,13 @@ impl PostgresServer {
             .start()
             .await?;
         let port = container.get_host_port_ipv4(POSTGRES_PORT.tcp()).await?;
+        // In CI the tests run in a container, and Docker's host is not `localhost`. The port is
+        // only published on IPv4 under this number, and `localhost` may be tried as IPv6.
+        let host = container.get_host().await?.to_string();
+        let host = host.replace("localhost", "127.0.0.1");
         Ok(Self {
             container,
-            url: format!("postgres://postgres:test@127.0.0.1:{port}/postgres"),
+            url: format!("postgres://postgres:test@{host}:{port}/postgres"),
         })
     }
 

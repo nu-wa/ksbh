@@ -8,6 +8,7 @@ use testcontainers::{GenericImage, ImageExt, core::WaitFor, runners::AsyncRunner
 use xshell::{Shell, cmd};
 
 use super::env::{Env, port};
+use crate::e2e::network::job_container;
 
 /// Waits for KSBH to present the certificate that is in `certificate`.
 async fn wait_until_served(dir: &Path, certificate: &str) -> anyhow::Result<()> {
@@ -65,26 +66,36 @@ pub async fn issue_and_renew() -> anyhow::Result<()> {
     .await?;
     env.expect(30, "drill.test", "/", "HTTP/1.1 301").await?;
 
-    // Host networking, so Pebble reaches KSBH on loopback.
+    // Pebble and lego share this process's network, so they and KSBH reach each other on loopback.
+    let network = match job_container()? {
+        None => "host".to_string(),
+        // Containers that share a network also share this file, and Docker refuses `with_host`.
+        Some(id) => {
+            let hosts = ::std::fs::read_to_string("/etc/hosts")?;
+            ::std::fs::write("/etc/hosts", format!("{hosts}127.0.0.1 drill.test\n"))?;
+            format!("container:{id}")
+        }
+    };
     let config = json!({ "pebble": {
         "listenAddress": "127.0.0.1:14000", "managementListenAddress": "127.0.0.1:15000",
         "certificate": "test/certs/localhost/cert.pem", "privateKey": "test/certs/localhost/key.pem",
         "httpPort": super::env::port(10), "tlsPort": 22418,
     }});
-    let pebble = GenericImage::new("ghcr.io/letsencrypt/pebble", "2.8.0")
+    let mut pebble = GenericImage::new("ghcr.io/letsencrypt/pebble", "2.8.0")
         .with_wait_for(WaitFor::message_on_stdout("Listening on"))
-        .with_network("host")
-        .with_host(
-            "drill.test",
-            testcontainers::core::Host::Addr(::std::net::IpAddr::from([127, 0, 0, 1])),
-        )
+        .with_network(&network)
         .with_env_var("PEBBLE_VA_NOSLEEP", "1")
         .with_env_var("PEBBLE_WFE_NONCEREJECT", "0")
         .with_env_var("PEBBLE_AUTHZREUSE", "0")
         .with_cmd(["-config", "/drill.json"])
-        .with_copy_to("/drill.json", config.to_string().into_bytes())
-        .start()
-        .await?;
+        .with_copy_to("/drill.json", config.to_string().into_bytes());
+    if network == "host" {
+        pebble = pebble.with_host(
+            "drill.test",
+            testcontainers::core::Host::Addr(::std::net::IpAddr::from([127, 0, 0, 1])),
+        );
+    }
+    let pebble = pebble.start().await?;
     let id = pebble.id();
     cmd!(shell, "docker cp {id}:/test/certs/pebble.minica.pem ca.crt")
         .quiet()
@@ -92,33 +103,38 @@ pub async fn issue_and_renew() -> anyhow::Result<()> {
         .ignore_stderr()
         .run()?;
 
-    ::std::fs::create_dir(env.dir.join("acme"))?;
-    let user = format!(
-        "{}:{}",
-        cmd!(shell, "id -u").quiet().read()?,
-        cmd!(shell, "id -g").quiet().read()?
-    );
-    let data = format!("{}:/data", env.dir.join("acme").display());
-    let ca = format!("{}:/ca.crt:ro", env.dir.join("ca.crt").display());
+    // One container for both steps, because lego renews from what it wrote when it issued. Files
+    // are copied, because Docker cannot mount a directory that only exists in a CI job.
+    let lego = GenericImage::new("goacme/lego", "v4.25.2")
+        .with_entrypoint("sleep")
+        .with_network(&network)
+        .with_env_var("LEGO_CA_CERTIFICATES", "/ca.crt")
+        .with_cmd(["600"])
+        .with_copy_to("/ca.crt", ::std::fs::read(env.dir.join("ca.crt"))?)
+        .start()
+        .await?;
+    let lego = lego.id();
     let steps: [(&str, &[&str]); 2] = [
         ("issued", &["run"]),
         ("renewed", &["renew", "--days", "9999", "--no-random-sleep"]),
     ];
     for (what, action) in steps {
-        cmd!(shell, "docker run --rm --network host --user {user} -v {data} -v {ca} -e LEGO_CA_CERTIFICATES=/ca.crt goacme/lego:v4.25.2 --server https://localhost:14000/dir --accept-tos --email drill@example.com --domains drill.test --path /data --http --http.port 127.0.0.1:22416 {action...}")
+        cmd!(shell, "docker exec {lego} /lego --server https://localhost:14000/dir --accept-tos --email drill@example.com --domains drill.test --path /data --http --http.port 127.0.0.1:22416 {action...}")
             .quiet()
             .ignore_stdout()
             .ignore_stderr()
             .run()
             .map_err(|error| anyhow::anyhow!("the certificate could not be {what} through ksbh: {error}"))?;
-        ::std::fs::copy(
-            env.dir.join("acme/certificates/drill.test.key"),
-            env.dir.join("tls.key"),
-        )?;
-        ::std::fs::copy(
-            env.dir.join("acme/certificates/drill.test.crt"),
-            env.dir.join("tls.crt"),
-        )?;
+        for extension in ["key", "crt"] {
+            cmd!(
+                shell,
+                "docker cp {lego}:/data/certificates/drill.test.{extension} tls.{extension}"
+            )
+            .quiet()
+            .ignore_stdout()
+            .ignore_stderr()
+            .run()?;
+        }
         wait_until_served(&env.dir, "tls.crt")
             .await
             .map_err(|error| error.context(format!("the certificate was {what}")))?;

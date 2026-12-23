@@ -10,7 +10,10 @@ use testcontainers::{
 };
 
 use super::env::{Env, get, port};
-use crate::e2e::binary::{client::Client, oidc};
+use crate::e2e::{
+    binary::{client::Client, oidc},
+    network::{on_loopback, published},
+};
 
 const POSTGRES_PORT: u16 = 22419;
 pub const POSTGRES_URL: &str = "postgres://postgres:drill@127.0.0.1:22419/postgres";
@@ -18,27 +21,20 @@ pub const POSTGRES_URL: &str = "postgres://postgres:drill@127.0.0.1:22419/postgr
 /// Postgres on a fixed port, so it is the same one after the container restarts. It logs every
 /// statement, so a drill can tell what KSBH asked.
 pub async fn postgres() -> anyhow::Result<ContainerAsync<GenericImage>> {
-    Ok(GenericImage::new("postgres", "17-alpine")
+    let container = GenericImage::new("postgres", "17-alpine")
         .with_wait_for(WaitFor::message_on_stderr("ready to accept connections"))
-        .with_mapped_port(POSTGRES_PORT, 5432.tcp())
+        .with_mapped_port(published(POSTGRES_PORT)?, 5432.tcp())
         .with_env_var("POSTGRES_PASSWORD", "drill")
         .with_cmd(["postgres", "-c", "log_statement=all"])
         .start()
-        .await?)
+        .await?;
+    on_loopback(&container, POSTGRES_PORT, published(POSTGRES_PORT)?).await?;
+    Ok(container)
 }
 
 async fn psql(container: &ContainerAsync<GenericImage>, sql: &str) -> anyhow::Result<String> {
-    let mut result = container
-        .exec(ExecCommand::new([
-            "psql",
-            "-h",
-            "127.0.0.1",
-            "-U",
-            "postgres",
-            "-tAc",
-            sql,
-        ]))
-        .await?;
+    let command = ["psql", "-h", "127.0.0.1", "-U", "postgres", "-tAc", sql];
+    let mut result = container.exec(ExecCommand::new(command)).await?;
     Ok(String::from_utf8_lossy(&result.stdout_to_vec().await?)
         .trim()
         .to_string())

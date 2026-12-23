@@ -8,7 +8,7 @@ mod tests;
 
 use xshell::{Shell, cmd};
 
-use super::Storage;
+use super::{Storage, network::job_container};
 use crate::{REPO_ROOT, chart::CHART_DIR};
 
 use cluster::Cluster;
@@ -64,6 +64,16 @@ pub fn run(storage: Storage) -> anyhow::Result<()> {
         cmd!(shell, "kind export kubeconfig --name {CLUSTER}").run()?;
     } else {
         cmd!(shell, "kind create cluster --name {CLUSTER}").run()?;
+    }
+    if let Some(id) = job_container()? {
+        // The API server is published on the loopback address of Docker's host. From a container
+        // it is reached over kind's own network.
+        let joined = r#"{{if index .NetworkSettings.Networks "kind"}}joined{{end}}"#;
+        let joined = cmd!(shell, "docker inspect {id} --format {joined}").read()?;
+        if joined.is_empty() {
+            cmd!(shell, "docker network connect kind {id}").run()?;
+        }
+        cmd!(shell, "kind export kubeconfig --internal --name {CLUSTER}").run()?;
     }
     cmd!(
         shell,

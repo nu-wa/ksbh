@@ -31,7 +31,7 @@ use crate::{REPO_ROOT, bench::guests};
 
 type Drill = fn() -> Pin<Box<dyn Future<Output = anyhow::Result<()>>>>;
 
-pub fn run(filter: Option<&str>) -> anyhow::Result<()> {
+pub fn run(filter: Option<&str>, group: Option<&str>) -> anyhow::Result<()> {
     let drills: &[(&str, Drill)] = &[
         (
             "cert-renewed-on-disk",
@@ -174,6 +174,10 @@ pub fn run(filter: Option<&str>) -> anyhow::Result<()> {
         return tokio::runtime::Runtime::new()?.block_on(drill());
     }
 
+    anyhow::ensure!(
+        matches!(group, None | Some("together" | "alone")),
+        "the drill group is `together` or `alone`"
+    );
     let binary = crate::build::test_binary()?;
     let shell = Shell::new()?;
     shell.change_dir(REPO_ROOT);
@@ -242,9 +246,13 @@ pub fn run(filter: Option<&str>) -> anyhow::Result<()> {
         });
     let mut queues = [VecDeque::new(), VecDeque::new(), VecDeque::new()];
     for name in selected {
+        let runs_alone = alone.contains(&name);
+        if group.is_some_and(|group| (group == "alone") != runs_alone) {
+            continue;
+        }
         let queue = if containers.contains(&name) {
             0
-        } else if alone.contains(&name) {
+        } else if runs_alone {
             2
         } else {
             1
