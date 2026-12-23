@@ -18,11 +18,21 @@ concurrency:
 
 env:
   NO_COLOR: "1"
+  # The images set RUSTC_WRAPPER=sccache. The bucket keeps its cache between jobs and runs.
+  SCCACHE_BUCKET: ${{ secrets.SCCACHE_BUCKET }}
+  SCCACHE_REGION: ${{ secrets.SCCACHE_REGION }}
+  SCCACHE_ENDPOINT: ${{ secrets.SCCACHE_ENDPOINT }}
+  SCCACHE_S3_USE_SSL: ${{ secrets.SCCACHE_S3_USE_SSL }}
+  SCCACHE_S3_ENABLE_VIRTUAL_HOST_STYLE: ${{ secrets.SCCACHE_S3_ENABLE_VIRTUAL_HOST_STYLE }}
+  SCCACHE_S3_KEY_PREFIX: ksbh
+  AWS_REGION: ${{ secrets.SCCACHE_REGION }}
+  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
 
 jobs:
   check:
-    # The runner is self-hosted, so code from a fork must not run on it. Every other job needs
-    # this one, so skipping it skips them all.
+    # The runner is self-hosted, so code from a fork must not run on it. `build` and `e2e-kind` have
+    # the same condition, and every other job needs one of these three, so it is skipped with them.
     if: ${{ forge.event_name != 'pull_request' || forge.event.pull_request.head.repo.full_name == forge.repository }}
     runs-on: cocaine
     timeout-minutes: 45
@@ -40,16 +50,14 @@ jobs:
           # The default token belongs to Forgejo, and GitHub would refuse it.
           github_token: ""
 
+      # Only this job saves the cache. The others read it.
       - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            /usr/local/cargo/registry
-            /usr/local/cargo/git
-            target
-          key: cargo-check-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: cargo-check-
+          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-registry-
 
       - name: Format
         run: mise run fmt:check
@@ -69,8 +77,45 @@ jobs:
       - name: Known vulnerabilities in dependencies
         run: mise run audit
 
+  # The lanes below test this one release build, so it is compiled and linked once.
+  build:
+    if: ${{ forge.event_name != 'pull_request' || forge.event.pull_request.head.repo.full_name == forge.repository }}
+    runs-on: cocaine
+    timeout-minutes: 45
+    container:
+      image: ${{ vars.HARBOR_HOST }}/registry/act-rust-kind-playwright:latest
+      credentials:
+        username: ${{ secrets.HARBOR_USERNAME }}
+        password: ${{ secrets.HARBOR_PASSWORD }}
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Every tool the job needs comes from mise.toml.
+      - uses: https://github.com/jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          # The default token belongs to Forgejo, and GitHub would refuse it.
+          github_token: ""
+
+      - uses: https://data.forgejo.org/actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-registry-
+
+      - name: Build the release binary
+        run: mise exec -- cargo build --release -p ksbh
+
+      - uses: https://data.forgejo.org/actions/upload-artifact@c24449f33cd45d4826c6702db7e49f7cdb9b551d # v3.2.1-node20
+        with:
+          name: ksbh
+          path: target/release/ksbh
+          if-no-files-found: error
+          retention-days: 1
+
   e2e-binary:
-    needs: check
+    needs: build
     runs-on: cocaine
     timeout-minutes: 60
     container:
@@ -87,26 +132,33 @@ jobs:
           # The default token belongs to Forgejo, and GitHub would refuse it.
           github_token: ""
 
-      - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: https://data.forgejo.org/actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            /usr/local/cargo/registry
-            /usr/local/cargo/git
-            target
-          key: cargo-e2e-binary-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: cargo-e2e-binary-
+          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-registry-
+
+      - uses: https://data.forgejo.org/actions/download-artifact@246d7188e736d3686f6d19628d253ede9697bd55 # v3-node20
+        with:
+          name: ksbh
+          path: prebuilt
+
+      # Artifacts lose the executable bit.
+      - run: chmod +x prebuilt/ksbh
 
       - name: End-to-end tests against the binary
         run: mise run e2e:binary
+        env:
+          KSBH_BINARY: prebuilt/ksbh
 
       - name: KSBH log
         if: ${{ failure() }}
         run: tail -n 200 target/e2e/ksbh.log || true
 
   e2e-kind:
-    needs: check
+    if: ${{ forge.event_name != 'pull_request' || forge.event.pull_request.head.repo.full_name == forge.repository }}
     runs-on: cocaine
     timeout-minutes: 60
     container:
@@ -114,7 +166,6 @@ jobs:
       credentials:
         username: ${{ secrets.HARBOR_USERNAME }}
         password: ${{ secrets.HARBOR_PASSWORD }}
-      options: --network host
     steps:
       - uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -124,16 +175,13 @@ jobs:
           # The default token belongs to Forgejo, and GitHub would refuse it.
           github_token: ""
 
-      - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: https://data.forgejo.org/actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            /usr/local/cargo/registry
-            /usr/local/cargo/git
-            target
-          key: cargo-e2e-kind-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: cargo-e2e-kind-
+          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-registry-
 
       - name: End-to-end tests against the Helm chart
         run: mise run e2e:kind
@@ -147,7 +195,12 @@ jobs:
         run: mise exec -- kind delete cluster --name ksbh-e2e
 
   drills:
-    needs: check
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        # `alone` holds the drills that measure time, memory or load.
+        group: [together, alone]
     runs-on: cocaine
     timeout-minutes: 90
     container:
@@ -155,7 +208,6 @@ jobs:
       credentials:
         username: ${{ secrets.HARBOR_USERNAME }}
         password: ${{ secrets.HARBOR_PASSWORD }}
-      options: --network host
     steps:
       - uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -165,26 +217,33 @@ jobs:
           # The default token belongs to Forgejo, and GitHub would refuse it.
           github_token: ""
 
-      - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: https://data.forgejo.org/actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            /usr/local/cargo/registry
-            /usr/local/cargo/git
-            target
-          key: cargo-drills-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: cargo-drills-
+          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-registry-
+
+      - uses: https://data.forgejo.org/actions/download-artifact@246d7188e736d3686f6d19628d253ede9697bd55 # v3-node20
+        with:
+          name: ksbh
+          path: prebuilt
+
+      # Artifacts lose the executable bit.
+      - run: chmod +x prebuilt/ksbh
 
       - name: Failure drills against the release binary
-        run: mise run drill
+        run: mise run drill --group ${{ matrix.group }}
+        env:
+          KSBH_BINARY: prebuilt/ksbh
 
       - name: KSBH logs
         if: ${{ failure() }}
         run: tail -n 100 target/drill/*/ksbh.log || true
 
   e2e-authentik:
-    needs: check
+    needs: build
     runs-on: cocaine
     timeout-minutes: 60
     container:
@@ -192,7 +251,6 @@ jobs:
       credentials:
         username: ${{ secrets.HARBOR_USERNAME }}
         password: ${{ secrets.HARBOR_PASSWORD }}
-      options: --network host
     steps:
       - uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -202,19 +260,26 @@ jobs:
           # The default token belongs to Forgejo, and GitHub would refuse it.
           github_token: ""
 
-      - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: https://data.forgejo.org/actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            /usr/local/cargo/registry
-            /usr/local/cargo/git
-            target
-          key: cargo-e2e-authentik-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: cargo-e2e-authentik-
+          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-registry-
+
+      - uses: https://data.forgejo.org/actions/download-artifact@246d7188e736d3686f6d19628d253ede9697bd55 # v3-node20
+        with:
+          name: ksbh
+          path: prebuilt
+
+      # Artifacts lose the executable bit.
+      - run: chmod +x prebuilt/ksbh
 
       - name: End-to-end tests against Authentik
         run: mise run e2e:authentik
+        env:
+          KSBH_BINARY: prebuilt/ksbh
 
       - name: KSBH log
         if: ${{ failure() }}
@@ -222,6 +287,7 @@ jobs:
 
   publish:
     needs:
+      - check
       - drills
       - e2e-authentik
       - e2e-binary
