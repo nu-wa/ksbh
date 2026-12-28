@@ -1,11 +1,14 @@
 use ::std::sync::Arc;
 
-use super::{MatchedRoute, Route, RoutingError};
+use super::{MatchedRoute, Route, RouteRequest, RoutingError};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum HostMatch {
     Exact(String),
+    /// `*.suffix`, covering one more label, as Ingress wildcards do.
     Wildcard(String),
+    /// `*.suffix`, covering one or more labels, as Gateway API wildcards do.
+    Suffix(String),
     Any,
 }
 
@@ -22,16 +25,28 @@ impl HostRoutes {
         n
     }
 
+    /// Most specific first, as the Gateway API orders matches: longest path,
+    /// exact before prefix, a method, more headers, then more query
+    /// parameters. The sort is stable, so equal routes keep their given order.
     pub fn sort(&mut self) {
         self.routes.sort_by(|a, b| {
             b.match_len()
                 .cmp(&a.match_len())
                 .then_with(|| a.path_type.cmp(&b.path_type))
+                .then_with(|| {
+                    b.conditions
+                        .method
+                        .is_some()
+                        .cmp(&a.conditions.method.is_some())
+                })
+                .then_with(|| b.conditions.headers.len().cmp(&a.conditions.headers.len()))
+                .then_with(|| b.conditions.query.len().cmp(&a.conditions.query.len()))
         });
     }
-    pub fn find(&self, req_path: &str) -> Option<Arc<MatchedRoute>> {
+
+    pub fn find(&self, request: &RouteRequest) -> Option<Arc<MatchedRoute>> {
         for route in &self.routes {
-            if route.matches(req_path) {
+            if route.matches(request) {
                 return Some(route.matched_route.clone());
             }
         }
@@ -44,18 +59,21 @@ impl HostMatch {
     pub(crate) fn normalize(self) -> Result<Self, RoutingError> {
         match self {
             Self::Exact(host) => Ok(Self::Exact(normalize_dns_name(&host)?)),
-            Self::Wildcard(host) => {
-                let Some(suffix) = host.strip_prefix("*.") else {
-                    return Err(RoutingError::InvalidDefinition(
-                        "wildcard host must start with `*.`".to_string(),
-                    ));
-                };
-
-                Ok(Self::Wildcard(normalize_dns_name(suffix)?))
-            }
+            Self::Wildcard(host) => Ok(Self::Wildcard(wildcard_suffix(&host)?)),
+            Self::Suffix(host) => Ok(Self::Suffix(wildcard_suffix(&host)?)),
             Self::Any => Ok(Self::Any),
         }
     }
+}
+
+fn wildcard_suffix(host: &str) -> Result<String, RoutingError> {
+    let Some(suffix) = host.strip_prefix("*.") else {
+        return Err(RoutingError::InvalidDefinition(
+            "wildcard host must start with `*.`".to_string(),
+        ));
+    };
+
+    normalize_dns_name(suffix)
 }
 
 fn normalize_dns_name(raw: &str) -> Result<String, RoutingError> {

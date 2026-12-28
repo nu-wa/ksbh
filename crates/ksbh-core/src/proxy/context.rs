@@ -24,6 +24,12 @@ pub struct ProxyContext {
     /// False when the request carried a valid session cookie with most of its lifetime left.
     pub reissue_cookie: bool,
     pub matched_route: Option<Arc<MatchedRoute>>,
+    /// Set when no route matched and `proxy.not_found` serves the request. The
+    /// response status is then 404.
+    pub(crate) not_found: bool,
+    /// Set once the request was copied to the route's mirrors, so a retry does
+    /// not copy it again.
+    pub(crate) mirrored: bool,
 
     pub metrics: Vec<ModuleMetric>,
     pub(crate) selected_upstream: Option<SelectedUpstream>,
@@ -45,6 +51,8 @@ impl ProxyContext {
             session_may_be_stored: false,
             reissue_cookie: true,
             matched_route: None,
+            not_found: false,
+            mirrored: false,
             request: None,
             metrics: Vec::new(),
             snapshot,

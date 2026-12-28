@@ -271,6 +271,15 @@ impl ProxyRequest {
     }
 
     /// The requested host, lowercase and without a trailing dot.
+    /// Serves the request as if it were for `authority` and `path`: upstream
+    /// gets both, and `host()` reads the new host.
+    pub(crate) fn retarget(&mut self, authority: Authority, path: PathAndQuery) {
+        self.authority = authority;
+        self.lowercased_host = None;
+        self.path_and_query = path;
+        self.path_changed = true;
+    }
+
     pub fn host(&self) -> &str {
         match &self.lowercased_host {
             Some(host) => host,

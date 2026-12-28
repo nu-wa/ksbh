@@ -1,5 +1,7 @@
 use ksbh_core::{
-    routing::{HostMatch, ModuleSelection, RouteDefinition},
+    routing::{
+        HostMatch, ModuleSelection, RouteConditions, RouteDefinition, RouteFilters, RouteScheme,
+    },
     runtime::{FallbackDefinition, SourceDefinition},
 };
 
@@ -102,6 +104,9 @@ impl FileConfigIngress {
                 host: host.clone(),
                 path: path.path,
                 path_type: path.path_type.into(),
+                scheme: RouteScheme::Any,
+                conditions: RouteConditions::default(),
+                filters: RouteFilters::default(),
                 target: path.target.into(),
                 modules: modules.clone(),
             })
@@ -137,6 +142,8 @@ impl From<FileConfigServiceTls> for ksbh_core::routing::UpstreamTls {
             sni: value.sni,
             verify_certificate: value.verify_certificate,
             alternative_name: value.alternative_name,
+            ca: None,
+            subject_alt_names: Vec::new(),
         }
     }
 }
@@ -168,6 +175,8 @@ impl From<FileConfigTarget> for ksbh_core::routing::RouteTargetDefinition {
                     }),
                     tls: service.tls.map(Into::into),
                     http2: !matches!(service.protocol, FileConfigServiceProtocol::Http1),
+                    invalid: false,
+                    filters: Default::default(),
                 })
             }
         }

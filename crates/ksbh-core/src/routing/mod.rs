@@ -1,3 +1,5 @@
+pub mod cors;
+pub mod filters;
 pub mod host;
 pub mod modules;
 pub mod path_type;
@@ -7,14 +9,19 @@ pub mod route_target;
 
 pub use ksbh_modules_runtime::prelude::ModuleConfig;
 
+pub use cors::Cors;
+pub use filters::{BackendFilters, HeaderEdits, Mirror, PathRewrite, Redirect, RouteFilters};
 pub use host::{HostMatch, HostRoutes};
 pub use modules::{ConfiguredModule, ModuleChain, ModuleDefinition, ModuleScope, ModuleSelection};
 pub use path_type::PathType;
-pub use route::{MatchedRoute, Route, RouteDefinition};
+pub use route::{
+    MatchedRoute, Patterns, Route, RouteConditions, RouteDefinition, RouteRequest, RouteScheme,
+};
 pub use route_table::RouteTable;
+pub(crate) use route_target::SubjectAltNameMatched;
 pub use route_target::{
     RouteTarget, RouteTargetDefinition, ServiceDefinition, ServiceEndpoint, ServiceTarget,
-    UpstreamTls,
+    SubjectAltName, UpstreamTls,
 };
 
 /// Errors related to routing

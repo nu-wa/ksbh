@@ -13,6 +13,9 @@ pub const KSBH_DEFAULT_CONFIG_KEY: &str = "KSBH_CONFIG_FILE";
 pub const KSBH_COOKIE_NAME: &str = "ksbh";
 
 pub const KSBH_INGRESS_CLASS: &str = "ksbh";
+
+/// The `controllerName` a GatewayClass sets for KSBH to handle its Gateways.
+pub const KSBH_GATEWAY_CONTROLLER: &str = "ksbh.rs/gateway-controller";
 /// The built-in HTTP to HTTPS redirect. Routes switch it with the module lists, and no module may
 /// take the name.
 pub const KSBH_HTTPS_REDIRECT: &str = "https-redirect";

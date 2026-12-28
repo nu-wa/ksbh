@@ -3,7 +3,8 @@ use ::std::{collections::HashSet, sync::Arc};
 use crate::{
     routing::{
         ConfiguredModule, HostMatch, MatchedRoute, ModuleChain, ModuleSelection, PathType, Route,
-        RouteTable, RouteTarget, RouteTargetDefinition, ServiceTarget,
+        RouteConditions, RouteScheme, RouteTable, RouteTarget, RouteTargetDefinition,
+        ServiceDefinition, ServiceTarget,
         modules::{ModuleDefinition, ModuleScope},
     },
     runtime::RuntimeSnapshot,
@@ -27,7 +28,9 @@ impl RuntimeStateInner {
         let mut new_service_targets: Vec<Arc<ServiceTarget>> = Vec::new();
         let mut route_entries: Vec<(HostMatch, Route)> = Vec::new();
         let mut fallback = None;
-        let mut seen_routes: HashSet<(HostMatch, String, PathType)> = HashSet::new();
+        // A route is taken once per scheme: the older source wins each scheme on its own.
+        let mut seen_routes: HashSet<(bool, HostMatch, String, PathType, RouteConditions)> =
+            HashSet::new();
         let mut sources: Vec<(&crate::runtime::SourceId, &AcceptedSource)> =
             self.sources.iter().collect();
 
@@ -39,13 +42,28 @@ impl RuntimeStateInner {
 
         for (id, source) in sources {
             for route in source.routes.iter() {
-                if !seen_routes.insert((
-                    route.host.clone(),
-                    route.path.clone(),
-                    route.path_type.clone(),
-                )) {
-                    tracing::warn!("duplicate route {:?}", route);
-                    continue;
+                let mut claim = |secure: bool| {
+                    route.scheme.serves(secure)
+                        && seen_routes.insert((
+                            secure,
+                            route.host.clone(),
+                            route.path.clone(),
+                            route.path_type.clone(),
+                            route.conditions.clone(),
+                        ))
+                };
+                let scheme = match (claim(false), claim(true)) {
+                    (true, true) => RouteScheme::Any,
+                    (true, false) => RouteScheme::Http,
+                    (false, true) => RouteScheme::Https,
+                    (false, false) => {
+                        tracing::warn!("duplicate route {:?}", route);
+                        continue;
+                    }
+                };
+
+                if scheme != route.scheme {
+                    tracing::warn!(?scheme, "route partly duplicated; serving only {:?}", route);
                 }
 
                 let target =
@@ -56,14 +74,24 @@ impl RuntimeStateInner {
                     module_chain: self.resolve_module_chain(&route.modules),
                     https_redirect: route.modules.builtin(crate::constants::KSBH_HTTPS_REDIRECT),
                     compression: route.modules.builtin(crate::constants::KSBH_COMPRESSION),
+                    filters: route.filters.clone(),
+                    path: route.path.clone(),
                 });
 
                 route_entries.push((
                     route.host.clone(),
                     Route {
+                        patterns: crate::routing::Patterns::compile(
+                            &route.path_type,
+                            &route.path,
+                            &route.conditions,
+                        )
+                        .unwrap_or_default(),
                         matched_route,
                         path_type: route.path_type.clone(),
                         path: route.path.clone(),
+                        scheme,
+                        conditions: route.conditions.clone(),
                     },
                 ));
             }
@@ -80,6 +108,8 @@ impl RuntimeStateInner {
                     module_chain: self.resolve_module_chain(&fb.modules),
                     https_redirect: fb.modules.builtin(crate::constants::KSBH_HTTPS_REDIRECT),
                     compression: fb.modules.builtin(crate::constants::KSBH_COMPRESSION),
+                    filters: crate::routing::RouteFilters::default(),
+                    path: String::new(),
                 });
                 fallback = Some(matched_route);
             }
@@ -99,34 +129,36 @@ impl RuntimeStateInner {
         previous: &RuntimeSnapshot,
         new_service_targets: &mut Vec<Arc<ServiceTarget>>,
     ) -> RouteTarget {
+        // The same definition shares one target, and with it the health of its
+        // backends, within the snapshot and with the previous one.
+        let mut resolve = |def: &ServiceDefinition| {
+            let known = new_service_targets
+                .iter()
+                .chain(previous.service_targets.iter())
+                .find(|service| service.matches_definition(def))
+                .cloned();
+            let service = known.unwrap_or_else(|| Arc::new(ServiceTarget::new(def.clone())));
+
+            if !new_service_targets
+                .iter()
+                .any(|known| Arc::ptr_eq(known, &service))
+            {
+                new_service_targets.push(service.clone());
+            }
+            service
+        };
+
         match def {
             RouteTargetDefinition::Static { list_directory } => RouteTarget::Static {
                 list_directory: *list_directory,
             },
-            RouteTargetDefinition::Service(def) => {
-                if let Some(service) = new_service_targets
+            RouteTargetDefinition::Service(def) => RouteTarget::Service(resolve(def)),
+            RouteTargetDefinition::Weighted(services) => RouteTarget::Weighted(
+                services
                     .iter()
-                    .find(|e| e.matches_definition(def))
-                {
-                    return RouteTarget::Service(service.clone());
-                }
-
-                if let Some(service) = previous
-                    .service_targets
-                    .iter()
-                    .find(|e| e.matches_definition(def))
-                {
-                    new_service_targets.push(service.clone());
-
-                    return RouteTarget::Service(service.clone());
-                }
-
-                let service_target = Arc::new(ServiceTarget::new(def.clone()));
-
-                new_service_targets.push(service_target.clone());
-
-                RouteTarget::Service(service_target)
-            }
+                    .map(|(def, weight)| (resolve(def), *weight))
+                    .collect(),
+            ),
         }
     }
 

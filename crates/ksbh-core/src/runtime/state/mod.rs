@@ -10,7 +10,9 @@ use arc_swap::ArcSwap;
 use crate::{
     certs::{Certificate, CertificateError, CertificateId},
     modules::wasm::{CompiledModule, ModuleRuntime, ModuleRuntimeError},
-    routing::{HostMatch, ModuleDefinition, PathType, RouteDefinition, RoutingError},
+    routing::{
+        HostMatch, ModuleDefinition, PathType, RouteConditions, RouteDefinition, RoutingError,
+    },
 };
 
 use super::{FallbackDefinition, RuntimeUpdate, SourceDefinition, SourceId};
@@ -197,7 +199,7 @@ impl TryFrom<SourceDefinition> for AcceptedSource {
     type Error = RoutingError;
 
     fn try_from(value: SourceDefinition) -> Result<Self, Self::Error> {
-        let mut routes: HashSet<(HostMatch, String, PathType)> = HashSet::new();
+        let mut routes: HashSet<(HostMatch, String, PathType, RouteConditions)> = HashSet::new();
         let mut route_definitions = Vec::new();
 
         for raw_route in value.routes {
@@ -207,6 +209,7 @@ impl TryFrom<SourceDefinition> for AcceptedSource {
                 route.host.clone(),
                 route.path.clone(),
                 route.path_type.clone(),
+                route.conditions.clone(),
             );
 
             if !routes.insert(id) {
@@ -230,5 +233,57 @@ impl TryFrom<SourceDefinition> for AcceptedSource {
             routes: route_definitions,
             fallback,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::routing::{ModuleSelection, RouteScheme, RouteTargetDefinition};
+
+    fn source(conditions: [RouteConditions; 2]) -> SourceDefinition {
+        let routes = conditions
+            .into_iter()
+            .map(|conditions| RouteDefinition {
+                host: HostMatch::Exact("a.example.com".to_string()),
+                path: "/".to_string(),
+                path_type: PathType::Prefix,
+                scheme: RouteScheme::Any,
+                conditions,
+                target: RouteTargetDefinition::Static {
+                    list_directory: None,
+                },
+                modules: ModuleSelection::default(),
+                filters: crate::routing::RouteFilters::default(),
+            })
+            .collect();
+
+        SourceDefinition {
+            id: SourceId::new("test".to_string()),
+            order: 0,
+            routes,
+            fallback: None,
+        }
+    }
+
+    #[test]
+    fn routes_on_one_path_conflict_only_with_the_same_conditions() {
+        let by_query = RouteConditions {
+            query: vec![("variant".to_string(), "b".to_string())],
+            ..Default::default()
+        };
+
+        assert!(
+            AcceptedSource::try_from(source([by_query, RouteConditions::default()]))
+                .ok()
+                .is_some()
+        );
+        assert!(
+            AcceptedSource::try_from(source([
+                RouteConditions::default(),
+                RouteConditions::default()
+            ]))
+            .is_err()
+        );
     }
 }

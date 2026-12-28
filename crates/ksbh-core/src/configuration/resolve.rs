@@ -46,6 +46,31 @@ impl TryFrom<RawConfiguration> for Configuration {
             });
         }
 
+        let not_found = match &value.proxy.not_found {
+            None => None,
+            Some(page) => {
+                let authority = page
+                    .host
+                    .trim()
+                    .to_ascii_lowercase()
+                    .parse::<http::uri::Authority>()
+                    .ok()
+                    .filter(|authority| authority.port().is_none() && !authority.host().is_empty())
+                    .ok_or_else(|| ConfigurationError::InvalidValue {
+                        key: "proxy.not_found.host",
+                        message: format!("'{}' is not a host name", page.host),
+                    })?;
+                let path = crate::proxy::request::path::normalize(&page.path)
+                    .filter(|path| path.starts_with('/'))
+                    .and_then(|path| path.parse::<http::uri::PathAndQuery>().ok())
+                    .ok_or_else(|| ConfigurationError::InvalidValue {
+                        key: "proxy.not_found.path",
+                        message: format!("'{}' is not a path starting with /", page.path),
+                    })?;
+                Some(proxy_config::ResolvedNotFound { authority, path })
+            }
+        };
+
         let resolved_proxy_config = proxy_config::ResolvedProxyConfig {
             https_redirect: value.proxy.https_redirect,
             https_redirect_port: value.proxy.https_redirect_port,
@@ -62,6 +87,7 @@ impl TryFrom<RawConfiguration> for Configuration {
             ja4: value.proxy.ja4,
             asn_database: value.proxy.asn_database,
             max_request_head_bytes: value.proxy.max_request_head_bytes.get(),
+            not_found,
         };
 
         let resolved_storage_config = storage_config::ResolvedStorageConfig {

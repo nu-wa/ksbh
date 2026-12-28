@@ -14,6 +14,7 @@ use crate::{
     metrics::StageTimer,
     modules::wasm::ModuleRuntime,
     proxy::{ProxyContext, ProxyError, in_flight::InFlightRequests},
+    routing::SubjectAltNameMatched,
     runtime::Snapshot,
 };
 
@@ -22,6 +23,8 @@ pub(super) mod buffer_request_body;
 mod failure;
 mod https_redirect;
 mod logging;
+mod mirror;
+mod redirect;
 mod request;
 pub(super) mod run_modules;
 pub(super) mod serve_static;
@@ -47,6 +50,7 @@ pub struct ProxyService {
     in_flight: InFlightRequests,
     recorder: crate::metrics::Recorder,
     open_bodies: super::open_body::OpenBodies,
+    mirrors: mirror::Mirrors,
 }
 
 ::tokio::task_local! {
@@ -99,6 +103,7 @@ impl ProxyService {
             in_flight: args.in_flight,
             recorder: args.recorder,
             open_bodies: Default::default(),
+            mirrors: mirror::Mirrors::new(),
         }
     }
 
@@ -275,6 +280,34 @@ impl ProxyHttp for ProxyService {
         error
     }
 
+    async fn connected_to_upstream(
+        &self,
+        _session: &mut Session,
+        _reused: bool,
+        _peer: &HttpPeer,
+        #[cfg(unix)] _fd: ::std::os::unix::io::RawFd,
+        #[cfg(windows)] _sock: ::std::os::windows::io::RawSocket,
+        digest: Option<&pingora::protocols::Digest>,
+        ctx: &mut Self::CTX,
+    ) -> PingoraResult<()> {
+        let checks_names = ctx
+            .selected_upstream
+            .as_ref()
+            .is_some_and(|selected| selected.service.san_check.is_some());
+        let matched = digest
+            .and_then(|digest| digest.ssl_digest.as_ref())
+            .and_then(|ssl| ssl.extension.get::<SubjectAltNameMatched>())
+            .is_some();
+        if checks_names && !matched {
+            return Err(pingora_core::Error::explain(
+                pingora_core::ErrorType::HTTPStatus(502),
+                "the backend certificate holds none of the wanted subject alt names",
+            )
+            .into_up());
+        }
+        Ok(())
+    }
+
     async fn upstream_response_filter(
         &self,
         session: &mut Session,
@@ -294,6 +327,36 @@ impl ProxyHttp for ProxyService {
 
         if let Some(selected) = &ctx.selected_upstream {
             selected.service.observe_success(&selected.backend);
+        }
+
+        if ctx.not_found {
+            upstream_response.set_status(http::StatusCode::NOT_FOUND)?;
+        }
+
+        if let Some(route) = &ctx.matched_route {
+            let origin = session
+                .req_header()
+                .headers
+                .get(http::header::ORIGIN)
+                .and_then(|origin| origin.to_str().ok());
+            if let Some((cors, origin)) = route.filters.cors.as_ref().zip(origin)
+                && cors.allows(origin)
+            {
+                for (name, value) in cors.response_headers(origin) {
+                    upstream_response.append_header(name, value)?;
+                }
+            }
+
+            let edits = &route.filters.response_headers;
+            for name in &edits.remove {
+                upstream_response.remove_header(name);
+            }
+            for (name, value) in &edits.set {
+                upstream_response.insert_header(name.clone(), value.clone())?;
+            }
+            for (name, value) in &edits.add {
+                upstream_response.append_header(name.clone(), value.clone())?;
+            }
         }
 
         Ok(())

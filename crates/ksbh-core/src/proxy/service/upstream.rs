@@ -8,7 +8,6 @@ use pingora::{
 use crate::{
     metrics::StageTimer,
     proxy::{ProxyContext, ProxyError, context::SelectedUpstream},
-    routing::RouteTarget,
 };
 
 impl super::ProxyService {
@@ -21,7 +20,7 @@ impl super::ProxyService {
 
         ctx.selected_upstream = None;
 
-        let RouteTarget::Service(service) = &ctx
+        let target = &ctx
             .matched_route
             .as_ref()
             .ok_or_else(|| {
@@ -29,13 +28,7 @@ impl super::ProxyService {
                     "upstream_peer should always have a matched_route".to_string(),
                 )
             })?
-            .target
-        else {
-            return Err(ProxyError::InternalError(
-                "upstream_peer should always have a Service target".to_string(),
-            )
-            .into());
-        };
+            .target;
 
         let unavailable = || {
             pingora_core::Error::explain(
@@ -45,11 +38,20 @@ impl super::ProxyService {
             .into_up()
         };
 
-        let endpoint = service
-            .definition
-            .endpoint
-            .as_ref()
-            .ok_or_else(unavailable)?;
+        // A static target never gets here. Weighted Services are picked again on a retry.
+        let service = target.pick_service().ok_or_else(unavailable)?;
+
+        let endpoint = match service.definition.endpoint.as_ref() {
+            Some(endpoint) => endpoint,
+            None if service.definition.invalid => {
+                return Err(pingora_core::Error::explain(
+                    pingora_core::ErrorType::HTTPStatus(500),
+                    "invalid backend reference",
+                )
+                .into_up());
+            }
+            None => return Err(unavailable()),
+        };
         let backend = service.select_backend().ok_or_else(unavailable)?;
 
         ctx.selected_upstream = Some(SelectedUpstream {
@@ -65,19 +67,23 @@ impl super::ProxyService {
 
             let mut peer = HttpPeer::new(backend, true, sni);
             peer.options.verify_cert = tls_options.verify_certificate;
-            peer.options.verify_hostname = tls_options.verify_certificate;
+            peer.options.verify_hostname =
+                tls_options.verify_certificate && tls_options.subject_alt_names.is_empty();
             peer.options.alternative_cn = tls_options.alternative_name.clone();
+            peer.options.ca = service.ca.clone();
+            // Checked by `connected_to_upstream`.
+            peer.options.upstream_tls_handshake_complete_hook = service.san_check.clone();
             peer
         } else {
             HttpPeer::new(backend, false, String::new())
         };
         peer.options.total_connection_timeout = Some(self.config.proxy.upstream_connect_timeout);
         peer.options.read_timeout = self.config.proxy.upstream_read_timeout;
+        // Pingora's pool does not tell protocols, CAs or subject alt names apart.
+        peer.group_key = service.pool_key;
 
         if service.definition.http2 {
             peer.options.set_http_version(2, 2);
-            // Pingora's connection pool does not tell protocols apart.
-            peer.group_key = 2;
             // Pingora would remove `te: trailers`, which gRPC servers require. The other hop-by-hop
             // headers are removed by `prepare_upstream_request`.
             peer.options.http_upstream_request_policy.strip_hop_by_hop = false;
@@ -102,7 +108,30 @@ impl super::ProxyService {
             )
         })?;
 
-        if request.path_changed {
+        let route = ctx.matched_route.as_deref();
+        let filters = route.map(|route| &route.filters);
+        // What the picked backendRef changes comes after the route's changes.
+        let backend = ctx
+            .selected_upstream
+            .as_ref()
+            .and_then(|selected| selected.service.definition.filters.as_deref());
+        let rewritten_path = route.zip(
+            backend
+                .and_then(|backend| backend.rewrite_path.as_ref())
+                .or_else(|| filters.and_then(|filters| filters.rewrite_path.as_ref())),
+        );
+
+        if let Some((route, rewrite)) = rewritten_path {
+            let path = rewrite.apply(&route.path, request.path_and_query.path());
+            let path_and_query = match request.path_and_query.query() {
+                Some(query) => format!("{path}?{query}"),
+                None => path,
+            };
+            let uri = http::Uri::try_from(path_and_query).map_err(|error| {
+                ProxyError::InternalError(format!("invalid rewritten path: {error}"))
+            })?;
+            upstream_request.set_uri(uri);
+        } else if request.path_changed {
             upstream_request.set_uri(http::Uri::from(request.path_and_query.clone()));
         }
 
@@ -116,6 +145,23 @@ impl super::ProxyService {
             }
 
             for (name, value) in &request.headers {
+                upstream_request.append_header(name.clone(), value.clone())?;
+            }
+        }
+
+        let backend_edits = backend.map(crate::routing::BackendFilters::header_edits);
+        for edits in filters
+            .map(|filters| &filters.request_headers)
+            .into_iter()
+            .chain(backend_edits.as_ref())
+        {
+            for name in &edits.remove {
+                upstream_request.remove_header(name);
+            }
+            for (name, value) in &edits.set {
+                upstream_request.insert_header(name.clone(), value.clone())?;
+            }
+            for (name, value) in &edits.add {
                 upstream_request.append_header(name.clone(), value.clone())?;
             }
         }
@@ -234,6 +280,14 @@ impl super::ProxyService {
             }
         };
 
+        // X-Forwarded-Host keeps the host the client asked for.
+        if let Some(rewritten) = backend
+            .and_then(|backend| backend.rewrite_host.as_deref())
+            .or_else(|| filters.and_then(|filters| filters.rewrite_host.as_deref()))
+        {
+            upstream_request.insert_header(http::header::HOST, rewritten)?;
+        }
+
         upstream_request.insert_header(
             crate::constants::HEADER_X_FORWARDED_FOR,
             request.client.x_forwarded_for()?,
@@ -259,6 +313,7 @@ impl super::ProxyService {
             upstream_request.insert_header(http::header::CONTENT_LENGTH, body.len().to_string())?;
         }
 
+        self.send_mirrors(session, upstream_request, ctx);
         Ok(())
     }
 }

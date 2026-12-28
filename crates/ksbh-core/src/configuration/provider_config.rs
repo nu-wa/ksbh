@@ -14,6 +14,10 @@ pub enum ProviderConfig {
     Kubernetes {
         watch_namespace: Option<String>,
         ingress_class: String,
+        /// `namespace/name` of KSBH's own Service. Its addresses are written to
+        /// the status of the Gateways KSBH serves.
+        #[serde(default)]
+        gateway_service: Option<String>,
         #[serde(default = "default_retry_interval", with = "humantime_serde")]
         retry_interval: Duration,
     },
@@ -24,6 +28,7 @@ impl Default for ProviderConfig {
         Self::Kubernetes {
             watch_namespace: None,
             ingress_class: crate::constants::KSBH_INGRESS_CLASS.to_string(),
+            gateway_service: None,
             retry_interval: default_retry_interval(),
         }
     }

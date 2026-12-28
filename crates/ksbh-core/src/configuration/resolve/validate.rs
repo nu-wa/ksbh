@@ -58,9 +58,21 @@ pub(super) fn validate(value: &RawConfiguration) -> Result<(), ConfigurationErro
         provider_config::ProviderConfig::Kubernetes {
             watch_namespace,
             ingress_class,
+            gateway_service,
             retry_interval,
         } => {
             require_non_empty("provider.ingress_class", ingress_class)?;
+
+            if let Some(service) = gateway_service
+                && !service.split_once('/').is_some_and(|(namespace, name)| {
+                    !namespace.is_empty() && !name.is_empty() && !name.contains('/')
+                })
+            {
+                return Err(ConfigurationError::InvalidValue {
+                    key: "provider.gateway_service",
+                    message: "must be namespace/name".to_string(),
+                });
+            }
 
             if let Some(namespace) = watch_namespace {
                 require_non_empty("provider.watch_namespace", namespace)?;

@@ -1553,6 +1553,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "delegate"
+version = "0.13.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "780eb241654bf097afb00fc5f054a09b687dad862e485fdcf8399bb056565370"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "der"
 version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2362,6 +2373,21 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_derive",
+ "serde_json",
+]
+
+[[package]]
+name = "gateway-api"
+version = "0.23.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9913addfd2a7f3ee04a944b71bce8af5f4566bcca5f8506ecba340ca34a41a9b"
+dependencies = [
+ "delegate",
+ "k8s-openapi",
+ "kube",
+ "regex-lite",
+ "schemars 1.2.3",
+ "serde",
  "serde_json",
 ]
 
@@ -3467,9 +3493,14 @@ name = "ksbh-config-providers-kubernetes"
 version = "0.1.0"
 dependencies = [
  "futures",
+ "gateway-api",
+ "http",
  "k8s-openapi",
  "ksbh-core",
  "kube",
+ "openssl",
+ "regex",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -3511,6 +3542,7 @@ dependencies = [
  "prometheus",
  "rand 0.8.8",
  "rcgen",
+ "regex",
  "reqwest 0.12.28",
  "rmp-serde",
  "schemars 1.2.3",
@@ -5545,6 +5577,12 @@ dependencies = [
  "memchr",
  "regex-syntax",
 ]
+
+[[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
 
 [[package]]
 name = "regex-syntax"

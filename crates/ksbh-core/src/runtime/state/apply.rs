@@ -165,6 +165,7 @@ impl RuntimeStateInner {
                     route.host.clone(),
                     route.path.clone(),
                     route.path_type.clone(),
+                    route.conditions.clone(),
                 );
 
                 if !routes.insert(key) {

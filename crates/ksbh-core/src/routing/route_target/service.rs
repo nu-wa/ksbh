@@ -1,5 +1,7 @@
 use ::std::{
+    any::Any,
     collections::{BTreeSet, HashMap},
+    hash::{DefaultHasher, Hash, Hasher},
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -7,53 +9,27 @@ use ::std::{
 };
 
 use arc_swap::ArcSwapOption;
+use openssl::x509::X509;
 use pingora::lb::{LoadBalancer, health_check::TcpHealthCheck, selection::RoundRobin};
+use pingora_core::protocols::tls::{HandshakeCompleteHook, TlsRef};
 use tokio::time::{Duration, Instant};
 
-use super::RoutingError;
-
-/// Represents provider configuration.
-/// `host` will get resolved by pingora.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub enum RouteTargetDefinition {
-    Service(ServiceDefinition),
-    Static { list_directory: Option<bool> },
-}
-
-#[derive(Clone)]
-pub enum RouteTarget {
-    Service(Arc<ServiceTarget>),
-    Static { list_directory: Option<bool> },
-}
+use super::{ServiceDefinition, ServiceEndpoint, SubjectAltName};
 
 enum BackendHealth {
     Up { consecutive_failures: u8 },
     Down { consecutive_successes: u8 },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ServiceDefinition {
-    pub endpoint: Option<ServiceEndpoint>,
-    pub tls: Option<UpstreamTls>,
-    /// The backend is spoken to in HTTP/2: h2c, or h2 over TLS when `tls` is set.
-    pub http2: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ServiceEndpoint {
-    pub host: String,
-    pub port: u16,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct UpstreamTls {
-    pub sni: Option<String>,
-    pub verify_certificate: bool,
-    pub alternative_name: Option<String>,
-}
-
 pub struct ServiceTarget {
     pub(crate) definition: ServiceDefinition,
+    /// `definition.tls.ca`, parsed.
+    pub(crate) ca: Option<Arc<Box<[X509]>>>,
+    /// Checks `definition.tls.subject_alt_names` once a TLS handshake is done, and leaves
+    /// `SubjectAltNameMatched` on the connection when one is found.
+    pub(crate) san_check: Option<HandshakeCompleteHook>,
+    /// Keeps connections apart in Pingora's pool, which only tells some TLS settings apart.
+    pub(crate) pool_key: u64,
     lb: ArcSwapOption<LoadBalancer<RoundRobin>>,
     /// When the backend's name was last looked up.
     looked_up: Mutex<Instant>,
@@ -63,6 +39,9 @@ pub struct ServiceTarget {
     troubled: AtomicUsize,
 }
 
+/// Left on a TLS connection whose certificate holds one of the wanted subject alt names.
+pub(crate) struct SubjectAltNameMatched;
+
 impl Default for BackendHealth {
     fn default() -> Self {
         Self::Up {
@@ -71,31 +50,54 @@ impl Default for BackendHealth {
     }
 }
 
-impl ::std::fmt::Debug for RouteTarget {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "RouteTarget: {}",
-            match self {
-                Self::Static { .. } => "static".to_string(),
-                Self::Service(service) => match &service.definition.endpoint {
-                    Some(endpoint) => format!("{}:{}", endpoint.host, endpoint.port),
-                    None => "unavailable service".to_string(),
-                },
-            }
-        )
-    }
-}
-
 impl ServiceTarget {
     pub fn new(definition: ServiceDefinition) -> Self {
+        let ca = definition
+            .tls
+            .as_ref()
+            .and_then(|tls| tls.ca.as_deref())
+            .and_then(|pem| X509::stack_from_pem(pem.as_bytes()).ok())
+            .map(|certificates| Arc::new(certificates.into_boxed_slice()));
+        let wanted = definition
+            .tls
+            .as_ref()
+            .map(|tls| tls.subject_alt_names.clone())
+            .unwrap_or_default();
+        let san_check = (!wanted.is_empty()).then(|| {
+            let hook: HandshakeCompleteHook = Arc::new(move |ssl: &TlsRef| {
+                let names = ssl.peer_certificate()?.subject_alt_names()?;
+                let matched = names.iter().any(|name| {
+                    wanted.iter().any(|want| match want {
+                        SubjectAltName::Uri(want) => name.uri() == Some(want.as_str()),
+                        SubjectAltName::Dns(want) => name.dnsname().is_some_and(|dns| {
+                            let dns = dns.to_ascii_lowercase();
+                            // A wildcard covers exactly one leftmost label.
+                            dns == *want
+                                || dns.strip_prefix("*.").is_some_and(|suffix| {
+                                    want.split_once('.').is_some_and(|(label, rest)| {
+                                        !label.is_empty() && rest == suffix
+                                    })
+                                })
+                        }),
+                    })
+                });
+                matched.then(|| Arc::new(SubjectAltNameMatched) as Arc<dyn Any + Send + Sync>)
+            });
+            hook
+        });
+        let mut hasher = DefaultHasher::new();
+        definition.hash(&mut hasher);
+        let pool_key = hasher.finish();
         let lb = definition.endpoint.as_ref().and_then(|endpoint| {
             let address = format!("{}:{}", endpoint.host, endpoint.port);
-            Self::balancer(&definition, endpoint, &[address])
+            Self::balancer(&definition, ca.as_ref(), endpoint, &[address])
         });
 
         Self {
             definition,
+            ca,
+            san_check,
+            pool_key,
             lb: ArcSwapOption::from_pointee(lb),
             looked_up: Mutex::new(Instant::now()),
             backend_health: Mutex::new(HashMap::new()),
@@ -105,6 +107,7 @@ impl ServiceTarget {
 
     fn balancer(
         definition: &ServiceDefinition,
+        ca: Option<&Arc<Box<[X509]>>>,
         endpoint: &ServiceEndpoint,
         addresses: &[String],
     ) -> Option<LoadBalancer<RoundRobin>> {
@@ -125,8 +128,11 @@ impl ServiceTarget {
             let mut hc = TcpHealthCheck::new_tls(address);
 
             hc.peer_template.options.verify_cert = tls.verify_certificate;
-            hc.peer_template.options.verify_hostname = tls.verify_certificate;
+            // Subject alt names are checked on requests only.
+            hc.peer_template.options.verify_hostname =
+                tls.verify_certificate && tls.subject_alt_names.is_empty();
             hc.peer_template.options.alternative_cn = tls.alternative_name.clone();
+            hc.peer_template.options.ca = ca.cloned();
 
             hc
         } else {
@@ -182,8 +188,10 @@ impl ServiceTarget {
                 });
             if !found.is_empty() && found != known {
                 let addresses: Vec<String> = found.into_iter().collect();
-                self.lb
-                    .store(Self::balancer(&self.definition, endpoint, &addresses).map(Arc::new));
+                self.lb.store(
+                    Self::balancer(&self.definition, self.ca.as_ref(), endpoint, &addresses)
+                        .map(Arc::new),
+                );
                 let mut health = self
                     .backend_health
                     .lock()
@@ -286,51 +294,6 @@ impl ServiceTarget {
     }
 }
 
-impl RouteTargetDefinition {
-    pub(crate) fn normalize(self) -> Result<Self, RoutingError> {
-        match self {
-            Self::Static { list_directory } => Ok(RouteTargetDefinition::Static { list_directory }),
-            Self::Service(mut def) => {
-                if let Some(endpoint) = def.endpoint.as_mut() {
-                    if endpoint.host.is_empty() {
-                        return Err(RoutingError::InvalidDefinition(
-                            "upstream.host cannot be empty".to_string(),
-                        ));
-                    }
-
-                    endpoint.host = endpoint.host.to_ascii_lowercase();
-
-                    if endpoint.port == 0 {
-                        return Err(RoutingError::InvalidDefinition(
-                            "upstream.port cannot be zero".to_string(),
-                        ));
-                    }
-                }
-
-                if let Some(tls) = &def.tls {
-                    if let Some(sni) = &tls.sni
-                        && sni.is_empty()
-                    {
-                        return Err(RoutingError::InvalidDefinition(
-                            "upstream.tls.sni cannot be empty".to_string(),
-                        ));
-                    }
-
-                    if let Some(an) = &tls.alternative_name
-                        && an.is_empty()
-                    {
-                        return Err(RoutingError::InvalidDefinition(
-                            "upstream.tls.alternative_name cannot be empty".to_string(),
-                        ));
-                    }
-                }
-
-                Ok(Self::Service(def))
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     #![expect(
@@ -347,6 +310,8 @@ mod tests {
             }),
             tls: None,
             http2: false,
+            invalid: false,
+            filters: Default::default(),
         });
         assert!(target.select_backend().is_none());
 
@@ -366,6 +331,8 @@ mod tests {
             endpoint: None,
             tls: None,
             http2: false,
+            invalid: false,
+            filters: Default::default(),
         });
         let backend = pingora::lb::Backend::new("127.0.0.1:1")?;
 

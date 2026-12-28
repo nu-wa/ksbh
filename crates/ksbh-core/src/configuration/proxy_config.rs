@@ -64,6 +64,27 @@ pub struct ProxyConfig {
     /// decoded header list. A larger one is refused. A client that sends most of a head and stops
     /// holds that much memory for as long as the connection stays open.
     pub max_request_head_bytes: ::std::num::NonZeroU32,
+    /// A page served for requests no route matches, instead of KSBH's own 404 page.
+    pub not_found: Option<NotFoundConfig>,
+}
+
+/// A page on one of the served hosts, for example `example.org` and `/404`. A
+/// GET or HEAD request that no route matches, on any host, gets what that
+/// page's route answers, with status 404. The address in the browser does not
+/// change. Only a page proxied to a backend is used; otherwise KSBH answers
+/// with its own 404 page.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotFoundConfig {
+    pub host: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct ResolvedNotFound {
+    pub authority: http::uri::Authority,
+    /// Normalized the way request paths are, so it finds the same route.
+    pub path: http::uri::PathAndQuery,
 }
 
 #[derive(Debug, Clone)]
@@ -83,6 +104,7 @@ pub struct ResolvedProxyConfig {
     pub ja4: bool,
     pub asn_database: Option<::std::path::PathBuf>,
     pub max_request_head_bytes: u32,
+    pub not_found: Option<ResolvedNotFound>,
 }
 
 impl Default for ProxyConfig {
@@ -103,6 +125,7 @@ impl Default for ProxyConfig {
             ja4: false,
             asn_database: None,
             max_request_head_bytes: ::std::num::NonZeroU32::MIN.saturating_add(64 * 1024 - 1),
+            not_found: None,
         }
     }
 }

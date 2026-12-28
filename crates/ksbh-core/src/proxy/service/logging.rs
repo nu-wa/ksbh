@@ -40,7 +40,7 @@ impl super::ProxyService {
             target: match &ctx.matched_route {
                 None => RequestTarget::Unmatched,
                 Some(m) => match &m.target {
-                    RouteTarget::Service(_) => RequestTarget::Service,
+                    RouteTarget::Service(_) | RouteTarget::Weighted(_) => RequestTarget::Service,
                     RouteTarget::Static { .. } => RequestTarget::Static,
                 },
             },

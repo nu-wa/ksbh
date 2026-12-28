@@ -5,13 +5,14 @@
 
 use ::std::borrow::Cow;
 
-use crate::routing::RouteTable;
+use crate::routing::{RouteRequest, RouteTable};
 
 /// Backends disagree on what some paths mean: an encoded slash or a backslash may be `/`, an
 /// encoded character may be the character, and Tomcat drops `;...` from each segment, so
 /// `/x/..;/admin` is `/admin` there. Such a path is fine as long as every reading is the same
 /// route, and refused when one would skip modules.
-pub(crate) fn is_ambiguous(routes: &RouteTable, host: &str, path: &str) -> bool {
+pub(crate) fn is_ambiguous(routes: &RouteTable, request: &RouteRequest) -> bool {
+    let path = request.path;
     if !path.contains(['\\', ';', '%']) {
         return false;
     }
@@ -65,9 +66,14 @@ pub(crate) fn is_ambiguous(routes: &RouteTable, host: &str, path: &str) -> bool 
         }
     }
 
-    let matched_route = routes.find(host, path);
+    let matched_route = routes.find(request);
     readings.iter().skip(1).any(|reading| {
-        let other_route = normalize(reading).and_then(|other| routes.find(host, &other));
+        let other_route = normalize(reading).and_then(|other| {
+            routes.find(&RouteRequest {
+                path: &other,
+                ..*request
+            })
+        });
         match (&matched_route, &other_route) {
             (Some(left), Some(right)) => !::std::sync::Arc::ptr_eq(left, right),
             (None, None) => false,
@@ -155,7 +161,8 @@ mod tests {
     use ::std::sync::Arc;
 
     use crate::routing::{
-        HostMatch, MatchedRoute, ModuleChain, PathType, Route, RouteTable, RouteTarget,
+        HostMatch, MatchedRoute, ModuleChain, PathType, Route, RouteRequest, RouteTable,
+        RouteTarget,
     };
 
     use super::{is_ambiguous, normalize};
@@ -173,10 +180,15 @@ mod tests {
                         module_chain: ModuleChain::default(),
                         https_redirect: None,
                         compression: None,
+                        filters: crate::routing::RouteFilters::default(),
+                        path: path.to_string(),
                     });
                     let route = Route {
+                        patterns: Default::default(),
                         path: path.to_string(),
                         path_type: PathType::Prefix,
+                        scheme: crate::routing::RouteScheme::Any,
+                        conditions: Default::default(),
                         matched_route,
                     };
                     (HostMatch::Any, route)
@@ -184,6 +196,15 @@ mod tests {
                 .collect(),
             None,
         );
+        let headers = http::HeaderMap::new();
+        let request = |path| RouteRequest {
+            host: "h.test",
+            path,
+            secure: false,
+            method: &http::Method::GET,
+            headers: &headers,
+            query: None,
+        };
 
         for path in [
             "/x/..;/admin",
@@ -193,7 +214,7 @@ mod tests {
             "/%40internal",
             "/x%2F..%2F%40internal",
         ] {
-            assert!(is_ambiguous(&routes, "h.test", path), "{path}");
+            assert!(is_ambiguous(&routes, &request(path)), "{path}");
         }
         for path in [
             "/group%2Fproject",
@@ -203,7 +224,7 @@ mod tests {
             "/%40other",
             "/100%25",
         ] {
-            assert!(!is_ambiguous(&routes, "h.test", path), "{path}");
+            assert!(!is_ambiguous(&routes, &request(path)), "{path}");
         }
     }
 

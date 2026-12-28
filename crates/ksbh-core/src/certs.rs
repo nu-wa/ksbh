@@ -194,9 +194,20 @@ impl Certificate {
 
                 self.wildcard_sans.iter().any(|san| san == suffix)
             }
-            HostMatch::Wildcard(suffix) => self.wildcard_sans.contains(suffix),
-            HostMatch::Any => false,
+            HostMatch::Wildcard(suffix) | HostMatch::Suffix(suffix) => {
+                self.wildcard_sans.contains(suffix)
+            }
+            // `Any` binds a certificate to the names it carries, which it always serves.
+            HostMatch::Any => true,
         }
+    }
+
+    /// The DNS names the certificate carries, as host matches.
+    pub fn names(&self) -> impl Iterator<Item = HostMatch> + '_ {
+        let exact = self.exact_sans.iter().cloned().map(HostMatch::Exact);
+        let wildcard = self.wildcard_sans.iter().cloned().map(HostMatch::Wildcard);
+
+        exact.chain(wildcard)
     }
     fn validate_dns_name(dns_name: &str) -> Result<(), CertificateError> {
         for label in dns_name.split('.') {
@@ -243,7 +254,7 @@ impl Certificates {
                     HostMatch::Exact(name) => {
                         exact_dns_names.entry(name).or_insert(cert.clone());
                     }
-                    HostMatch::Wildcard(suffix) => {
+                    HostMatch::Wildcard(suffix) | HostMatch::Suffix(suffix) => {
                         wildcard_dns_names.entry(suffix).or_insert(cert.clone());
                     }
                     HostMatch::Any => {

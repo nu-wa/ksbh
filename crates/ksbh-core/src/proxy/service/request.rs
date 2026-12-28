@@ -9,7 +9,7 @@ use crate::{
     cookies::ProxyCookie,
     metrics::StageTimer,
     proxy::{ProxyContext, ProxyRequest},
-    routing::RouteTarget,
+    routing::{RouteRequest, RouteTarget},
 };
 
 const MODULE_CALLBACK_SUFFIX: &str = "/callback";
@@ -180,7 +180,14 @@ impl super::ProxyService {
             let route_choice = ctx
                 .snapshot
                 .routes
-                .find(proxy_request.host(), proxy_request.path_and_query.path())
+                .find(&RouteRequest {
+                    host: proxy_request.host(),
+                    path: proxy_request.path_and_query.path(),
+                    secure: proxy_request.scheme == http::uri::Scheme::HTTPS,
+                    method: &proxy_request.method,
+                    headers: &session.req_header().headers,
+                    query: proxy_request.path_and_query.query(),
+                })
                 .and_then(|route| route.https_redirect);
             if let Some(response) = self.https_redirect(&proxy_request, route_choice, websocket)? {
                 ctx.request = Some(proxy_request);
@@ -228,16 +235,17 @@ impl super::ProxyService {
             return Ok(());
         }
 
-        let matched_route = ctx
-            .snapshot
-            .routes
-            .find(proxy_request.host(), proxy_request.path_and_query.path());
+        let route_request = RouteRequest {
+            host: proxy_request.host(),
+            path: proxy_request.path_and_query.path(),
+            secure: proxy_request.scheme == http::uri::Scheme::HTTPS,
+            method: &proxy_request.method,
+            headers: &session.req_header().headers,
+            query: proxy_request.path_and_query.query(),
+        };
+        let mut matched_route = ctx.snapshot.routes.find(&route_request);
 
-        if crate::proxy::request::path::is_ambiguous(
-            &ctx.snapshot.routes,
-            proxy_request.host(),
-            proxy_request.path_and_query.path(),
-        ) {
+        if crate::proxy::request::path::is_ambiguous(&ctx.snapshot.routes, &route_request) {
             return Err(crate::proxy::ProxyError::RequestParseError(
                 "path selects a different route depending on how it is read".to_string(),
             )
@@ -247,11 +255,74 @@ impl super::ProxyService {
         let route_choice = matched_route
             .as_ref()
             .and_then(|route| route.https_redirect);
-        if let Some(response) = self.https_redirect(&proxy_request, route_choice, websocket)? {
+        // The HTTPS redirect first, then the route's own. Both answer before modules run.
+        let redirect = match (
+            self.https_redirect(&proxy_request, route_choice, websocket)?,
+            &matched_route,
+        ) {
+            (Some(response), _) => Some(response),
+            (None, Some(route)) => self.route_redirect(&proxy_request, route)?,
+            (None, None) => None,
+        };
+        // A preflight request to a route with a CORS filter is answered here, not by the backend.
+        let preflight = matched_route.as_ref().and_then(|route| {
+            let headers = &session.req_header().headers;
+            let origin = headers.get(http::header::ORIGIN)?.to_str().ok()?;
+            let method = headers
+                .get(http::header::ACCESS_CONTROL_REQUEST_METHOD)?
+                .to_str()
+                .ok()?;
+            let cors = route.filters.cors.as_ref()?;
+            let request_headers = headers
+                .get(http::header::ACCESS_CONTROL_REQUEST_HEADERS)
+                .and_then(|value| value.to_str().ok());
+            // An origin that is not allowed gets an answer without CORS headers.
+            (proxy_request.method == http::Method::OPTIONS).then(|| {
+                if cors.allows(origin) {
+                    cors.preflight_headers(origin, method, request_headers)
+                } else {
+                    Vec::new()
+                }
+            })
+        });
+        let redirect = match preflight {
+            Some(entries) => {
+                let mut headers = http::HeaderMap::new();
+                for (name, value) in entries {
+                    if let Ok(value) = http::HeaderValue::from_str(&value) {
+                        headers.append(http::HeaderName::from_static(name), value);
+                    }
+                }
+                Some(crate::proxy::ProxyResponse {
+                    status: http::StatusCode::OK,
+                    headers,
+                    body: Some(bytes::Bytes::new()),
+                })
+            }
+            None => redirect,
+        };
+        if let Some(response) = redirect {
             ctx.matched_route = matched_route;
             ctx.request = Some(proxy_request);
             self.write_direct_response(session, ctx, response).await?;
             return Ok(());
+        }
+
+        // After the HTTPS redirect, so that it still points at the address the client asked for.
+        if matched_route.is_none()
+            && matches!(proxy_request.method, http::Method::GET | http::Method::HEAD)
+            && let Some(page) = &self.config.proxy.not_found
+            && let Some(route) = ctx.snapshot.routes.find(&RouteRequest {
+                host: page.authority.host(),
+                path: page.path.path(),
+                query: page.path.query(),
+                ..route_request
+            })
+            && !matches!(route.target, RouteTarget::Static { .. })
+        {
+            proxy_request.retarget(page.authority.clone(), page.path.clone());
+            ctx.not_found = true;
+            matched_route = Some(route);
         }
 
         let route_choice = matched_route.as_ref().and_then(|route| route.compression);
@@ -338,7 +409,7 @@ impl super::ProxyService {
             .await?
         {
             None => match &matched_route.target {
-                RouteTarget::Service(_) => Ok(false),
+                RouteTarget::Service(_) | RouteTarget::Weighted(_) => Ok(false),
                 RouteTarget::Static { list_directory } => {
                     Ok(self.serve_static(session, ctx, *list_directory).await?)
                 }
