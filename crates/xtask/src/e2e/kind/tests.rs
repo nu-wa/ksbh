@@ -2,7 +2,10 @@
 
 use xshell::cmd;
 
-use super::{APPS, NAMESPACE, cluster::Cluster};
+use super::{
+    APPS, CHART_DIR, NAMESPACE,
+    cluster::{Cluster, Request},
+};
 
 fn ingress(name: &str, class: &str, service: &str, annotations: &str, tls: &str) -> String {
     format!(
@@ -192,8 +195,8 @@ spec:
     Ok(())
 }
 
-pub fn restart(cluster: &mut Cluster) -> anyhow::Result<()> {
-    cluster.kubectl(&["-n", NAMESPACE, "rollout", "restart", "deployment/ksbh"])?;
+/// Waits for a new KSBH pod to take over, then reconnects to it.
+fn reconnect_after_rollout(cluster: &mut Cluster) -> anyhow::Result<()> {
     cluster.kubectl(&[
         "-n",
         NAMESPACE,
@@ -212,12 +215,93 @@ pub fn restart(cluster: &mut Cluster) -> anyhow::Result<()> {
         "deployment/ksbh",
     ])?;
     ::std::thread::sleep(::std::time::Duration::from_secs(35));
-    cluster.connect()?;
+    cluster.connect()
+}
+
+pub fn restart(cluster: &mut Cluster) -> anyhow::Result<()> {
+    cluster.kubectl(&["-n", NAMESPACE, "rollout", "restart", "deployment/ksbh"])?;
+    reconnect_after_rollout(cluster)?;
 
     cluster.expect_http("alpha.test", "/", 200, "Name: beta")?;
     cluster.expect_http("late.test", "/", 200, "Name: late")?;
     cluster.expect_http("pow.test", "/", 401, "challenge")?;
     cluster.expect_http("beta.test", "/", 404, "")?;
+    cluster.expect_http("gw-alpha.test", "/beta", 200, "Name: beta")?;
     println!("  ok  a new pod rebuilds routes and modules from the cluster");
+    Ok(())
+}
+
+/// A BackendTLSPolicy with the system CAs, where KSBH's system CAs are the
+/// test CA that signed `tls-backend`, mounted through the chart.
+pub fn system_ca(cluster: &mut Cluster, dir: &::std::path::Path) -> anyhow::Result<()> {
+    let shell = &cluster.shell;
+    let from = format!(
+        "--from-file=ca.crt={}",
+        dir.join("backend-ca.crt").display()
+    );
+    let config_map = cmd!(
+        shell,
+        "kubectl -n {NAMESPACE} create configmap system-ca {from} --dry-run=client -o yaml"
+    )
+    .quiet()
+    .read()?;
+    cluster.apply(&config_map)?;
+    let values = dir.join("system-ca.yaml");
+    ::std::fs::write(
+        &values,
+        "configEnv: {SSL_CERT_FILE: /etc/ksbh-ca/ca.crt}
+volumes: [{name: system-ca, configMap: {name: system-ca}}]
+volumeMounts: [{name: system-ca, mountPath: /etc/ksbh-ca, readOnly: true}]
+",
+    )?;
+    cmd!(
+        shell,
+        "helm upgrade ksbh {CHART_DIR} -n {NAMESPACE} --reuse-values --wait --timeout 180s -f {values}"
+    )
+    .quiet()
+    .ignore_stdout()
+    .run()?;
+    reconnect_after_rollout(cluster)?;
+
+    cluster.apply(&format!(
+        r#"apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: tls-backend
+  namespace: {APPS}
+spec:
+  targetRefs: [{{group: "", kind: Service, name: tls-backend}}]
+  validation: {{hostname: tls-backend.test, wellKnownCACertificates: System}}
+"#
+    ))?;
+    cluster.expect_http("gw-tls-ca.test", "/", 200, "Name: tls-backend")?;
+    println!("  ok  a BackendTLSPolicy with the system CAs verifies the backend against them");
+    Ok(())
+}
+
+/// With the HTTPS redirect on, Ingresses redirect while Gateway routes on an
+/// HTTP listener keep serving HTTP, unless a RequestRedirect asks.
+pub fn https_redirect(cluster: &mut Cluster) -> anyhow::Result<()> {
+    let shell = &cluster.shell;
+    cmd!(
+        shell,
+        "helm upgrade ksbh {CHART_DIR} -n {NAMESPACE} --reuse-values --wait --timeout 180s --set=app.proxy.httpsRedirect=on"
+    )
+    .quiet()
+    .ignore_stdout()
+    .run()?;
+    reconnect_after_rollout(cluster)?;
+
+    let ingress = Request {
+        host: "alpha.test",
+        path: "/",
+        ..Request::default()
+    };
+    cluster.expect(&ingress, "301 to https://alpha.test/", |response| {
+        response.status == 301 && response.header("location") == Some("https://alpha.test/")
+    })?;
+    cluster.expect_http("gw-alpha.test", "/", 200, "Name: alpha")?;
+    cluster.expect_http("gw-open.test", "/", 301, "")?;
+    println!("  ok  with the HTTPS redirect on, Gateway routes redirect only when a filter asks");
     Ok(())
 }

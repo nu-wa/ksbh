@@ -31,7 +31,7 @@ pub enum Command {
         #[facet(args::named)]
         release: bool,
     },
-    /// Run end-to-end tests for one lane: `binary`, `kind` or `authentik`
+    /// Run end-to-end tests for one lane: `binary`, `kind`, `authentik` or `conformance`
     E2e {
         /// Lane to run: binary, kind or authentik
         #[facet(args::positional)]

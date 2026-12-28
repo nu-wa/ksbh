@@ -7,6 +7,7 @@ mod attacks;
 pub mod authentik;
 pub mod client;
 mod hardening;
+mod not_found;
 pub mod oidc;
 mod paths;
 mod proof_of_work;
@@ -115,7 +116,7 @@ pub async fn run(storage: Storage) -> anyhow::Result<()> {
             serde_json::json!({ "name": "closed", "type": "not-loaded", "weight": 0 }),
             serde_json::json!({ "name": "open", "type": "not-loaded", "weight": 0, "failure_policy": "fail-open" }),
         ],
-        "ingresses": [at("paths-public", paths::HOST, "/", &[]), at("paths-admin", paths::HOST, "/admin", &["no-such-module"]), at("split-public", paths::SSO_HOST, "/", &[]), at("split-admin", paths::SSO_HOST, "/admin", &["sso"]), ingress("typo.test", "no-such-module"), ingress("closed.test", "closed"), ingress("open.test", "open"), ingress("limit.test", "limit"), ingress("busy.test", "limit-high"), ingress("scan.test", "scan"), ingress("pow.test", "pow"), ingress("strict.test", "pow-strict"), ingress(oidc::HOST, "sso"), ingress(oidc::OTHER_HOST, "sso"), ingress(oidc::REFRESH_HOST, "sso-refresh"), ingress(oidc::EXPIRING_HOST, "sso-expiring")],
+        "ingresses": [at("paths-public", paths::HOST, "/", &[]), at("paths-admin", paths::HOST, "/admin", &["no-such-module"]), at("split-public", paths::SSO_HOST, "/", &[]), at("split-admin", paths::SSO_HOST, "/admin", &["sso"]), ingress("typo.test", "no-such-module"), ingress("closed.test", "closed"), ingress("open.test", "open"), ingress("limit.test", "limit"), ingress("busy.test", "limit-high"), ingress("scan.test", "scan"), ingress("pow.test", "pow"), ingress("strict.test", "pow-strict"), ingress(oidc::HOST, "sso"), ingress(oidc::OTHER_HOST, "sso"), ingress(oidc::REFRESH_HOST, "sso-refresh"), ingress(oidc::EXPIRING_HOST, "sso-expiring"), at("notfound", not_found::PAGE_HOST, "/", &[]), at("partial", not_found::PARTIAL_HOST, "/app", &[])],
     });
     let config = serde_json::json!({
         "listeners": {
@@ -129,7 +130,11 @@ pub async fn run(storage: Storage) -> anyhow::Result<()> {
         "server": { "grace_period_seconds": 0 },
         // Small, so the OIDC test can send more anonymous requests than the store has room for.
         "storage": { "memory_max_entries": 500 },
-        "proxy": { "trusted_proxies": ["127.0.0.1/32"], "https_redirect": "off" },
+        "proxy": {
+            "trusted_proxies": ["127.0.0.1/32"],
+            "https_redirect": "off",
+            "not_found": { "host": not_found::PAGE_HOST, "path": "/404" },
+        },
         "wasm": { "allowed_capabilities": ["logging", "client", "storage", "clock", "outbound-http", "secure-random"] },
     });
     // JSON is valid YAML, which is what both files are read as.
@@ -188,6 +193,9 @@ pub async fn run(storage: Storage) -> anyhow::Result<()> {
     }
     if result.is_ok() {
         result = paths::run().await;
+    }
+    if result.is_ok() {
+        result = not_found::run(&client).await;
     }
     // A run that never wrote to Postgres would pass everything above from memory.
     if result.is_ok()

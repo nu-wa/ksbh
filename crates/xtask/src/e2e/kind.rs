@@ -4,6 +4,8 @@
 //! reach the cluster that the user's own kubeconfig points at.
 
 mod cluster;
+pub mod conformance;
+mod gateway;
 mod tests;
 
 use xshell::{Shell, cmd};
@@ -17,6 +19,9 @@ const CLUSTER: &str = "ksbh-e2e";
 const NAMESPACE: &str = "ksbh-e2e";
 const APPS: &str = "ksbh-e2e-apps";
 const IMAGE: &str = "ksbh:e2e";
+/// The Gateway API CRDs, standard channel, at the version the `gateway-api` crate targets.
+const GATEWAY_API_CRDS: &str =
+    "https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml";
 
 const POSTGRES: &str = r#"apiVersion: apps/v1
 kind: Deployment
@@ -50,20 +55,21 @@ spec:
     - port: 5432
 "#;
 
-pub fn run(storage: Storage) -> anyhow::Result<()> {
+/// Creates the kind cluster `name`, or reuses it, with the release image loaded.
+/// Its kubeconfig and the lane's files go under `dir`.
+fn start(name: &str, dir: &::std::path::Path) -> anyhow::Result<Cluster> {
     let shell = Shell::new()?;
     shell.change_dir(REPO_ROOT);
 
-    let dir = ::std::path::Path::new(REPO_ROOT).join("target/e2e-kind");
-    ::std::fs::create_dir_all(&dir)?;
+    ::std::fs::create_dir_all(dir)?;
     let kubeconfig = dir.join("kubeconfig");
     shell.set_var("KUBECONFIG", &kubeconfig);
 
     let clusters = cmd!(shell, "kind get clusters").read()?;
-    if clusters.lines().any(|line| line == CLUSTER) {
-        cmd!(shell, "kind export kubeconfig --name {CLUSTER}").run()?;
+    if clusters.lines().any(|line| line == name) {
+        cmd!(shell, "kind export kubeconfig --name {name}").run()?;
     } else {
-        cmd!(shell, "kind create cluster --name {CLUSTER}").run()?;
+        cmd!(shell, "kind create cluster --name {name}").run()?;
     }
     if let Some(id) = job_container()? {
         // The API server is published on the loopback address of Docker's host. From a container
@@ -73,7 +79,7 @@ pub fn run(storage: Storage) -> anyhow::Result<()> {
         if joined.is_empty() {
             cmd!(shell, "docker network connect kind {id}").run()?;
         }
-        cmd!(shell, "kind export kubeconfig --internal --name {CLUSTER}").run()?;
+        cmd!(shell, "kind export kubeconfig --internal --name {name}").run()?;
     }
     // CI builds the image once, for this lane and for the ones that run its binary.
     if let Some(image) = ::std::env::var_os("KSBH_IMAGE") {
@@ -85,18 +91,27 @@ pub fn run(storage: Storage) -> anyhow::Result<()> {
         )
         .run()?;
     }
-    cmd!(shell, "kind load docker-image {IMAGE} --name {CLUSTER}").run()?;
+    cmd!(shell, "kind load docker-image {IMAGE} --name {name}").run()?;
+    Ok(Cluster::new(shell, kubeconfig))
+}
 
-    let mut cluster = Cluster::new(shell, kubeconfig);
+pub fn run(storage: Storage) -> anyhow::Result<()> {
+    let dir = ::std::path::Path::new(REPO_ROOT).join("target/e2e-kind");
+    let mut cluster = start(CLUSTER, &dir)?;
     reset(&cluster)?;
-    install(&cluster, storage)?;
+    // Installed before KSBH, so that it handles the Gateway API from its first sync.
+    cluster.kubectl(&["apply", "--server-side", "-f", GATEWAY_API_CRDS])?;
+    install(&cluster, storage, &[])?;
     cluster.connect()?;
 
     println!("e2e kind, storage: {storage:?}");
     let result = tests::routing(&cluster)
         .and_then(|()| tests::certificates(&cluster, &dir))
         .and_then(|()| tests::modules(&cluster))
+        .and_then(|()| gateway::gateway_api(&cluster, &dir))
         .and_then(|()| tests::restart(&mut cluster))
+        .and_then(|()| tests::system_ca(&mut cluster, &dir))
+        .and_then(|()| tests::https_redirect(&mut cluster))
         .and_then(|()| {
             if !matches!(storage, Storage::Postgres) {
                 return Ok(());
@@ -142,6 +157,7 @@ fn reset(cluster: &Cluster) -> anyhow::Result<()> {
         "namespace",
         NAMESPACE,
         APPS,
+        gateway::TEAM,
         "--ignore-not-found",
         "--wait",
     ])?;
@@ -161,7 +177,8 @@ fn reset(cluster: &Cluster) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn install(cluster: &Cluster, storage: Storage) -> anyhow::Result<()> {
+/// Installs the chart with the lane's values, then `extra` `--set` flags.
+fn install(cluster: &Cluster, storage: Storage, extra: &[String]) -> anyhow::Result<()> {
     let mut sets = vec![
         "--set=image.repository=ksbh",
         "--set=image.tag=e2e",
@@ -186,7 +203,7 @@ fn install(cluster: &Cluster, storage: Storage) -> anyhow::Result<()> {
     let shell = &cluster.shell;
     cmd!(
         shell,
-        "helm upgrade --install ksbh {CHART_DIR} -n {NAMESPACE} --wait --timeout 180s {sets...}"
+        "helm upgrade --install ksbh {CHART_DIR} -n {NAMESPACE} --wait --timeout 180s {sets...} {extra...}"
     )
     .run()?;
 

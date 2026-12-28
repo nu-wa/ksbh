@@ -11,8 +11,14 @@ pub enum Storage {
 }
 
 pub fn run(lane: &str) -> anyhow::Result<()> {
-    if !matches!(lane, "binary" | "kind" | "authentik") {
-        anyhow::bail!("unknown e2e lane `{lane}`; expected `binary`, `kind` or `authentik`");
+    if !matches!(lane, "binary" | "kind" | "authentik" | "conformance") {
+        anyhow::bail!(
+            "unknown e2e lane `{lane}`; expected `binary`, `kind`, `authentik` or `conformance`"
+        );
+    }
+    // The Gateway API conformance suite does not touch storage, so it runs once.
+    if lane == "conformance" {
+        return kind::conformance::run();
     }
     // Authentik takes minutes to start, so this lane runs once, without Postgres.
     if lane == "authentik" {
