@@ -305,7 +305,9 @@ mod tests {
     async fn a_name_that_did_not_resolve_is_looked_up_again() {
         let mut target = super::ServiceTarget::new(super::ServiceDefinition {
             endpoint: Some(super::ServiceEndpoint {
-                host: "missing.invalid".to_string(),
+                // A label over 63 bytes is never a name, so no resolver can answer for it. A
+                // wildcard DNS suffix on the runner answers for `missing.invalid`.
+                host: "x".repeat(64),
                 port: 80,
             }),
             tls: None,
