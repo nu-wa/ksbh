@@ -42,12 +42,13 @@ pub(crate) fn build(
     // `Controller::new` is triggered by applied objects only, so a deletion would wait for the
     // periodic sweep. Watching the same objects again triggers on deletions too, and the
     // reconcile that follows finds the object gone and withdraws it.
-    let controller = Controller::<ModuleConfiguration>::new(module_api.clone(), watcher::Config::default())
-        .watches(
-            module_api,
-            watcher::Config::default(),
-            |module: ModuleConfiguration| Some(ObjectRef::from_obj(&module)),
-        );
+    let controller =
+        Controller::<ModuleConfiguration>::new(module_api.clone(), watcher::Config::default())
+            .watches(
+                module_api,
+                watcher::Config::default(),
+                |module: ModuleConfiguration| Some(ObjectRef::from_obj(&module)),
+            );
     let modules = controller.store();
     let modules_for_secrets = modules.clone();
     let modules_for_namespace = modules;
