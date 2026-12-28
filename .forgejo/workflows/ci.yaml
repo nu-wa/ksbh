@@ -48,8 +48,11 @@ jobs:
           # The default token belongs to Forgejo, and GitHub would refuse it.
           github_token: ""
 
-      # Only this job saves the cargo downloads. The others read them.
-      - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      # Only this job saves the cargo downloads. The others read them. Both caches are saved by
+      # their own steps below, which also run after a failure: the post step of a combined cache
+      # only runs after a success, and a key that exists is never saved again.
+      - id: registry
+        uses: https://data.forgejo.org/actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -57,10 +60,11 @@ jobs:
           key: cargo-registry-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-registry-
 
-      - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      # The key is new on every run, so the newest cache is always saved and the prefix finds it.
+      - uses: https://data.forgejo.org/actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/sccache
-          key: sccache-build-${{ hashFiles('Cargo.lock', 'mise.toml', '.cargo/config.toml') }}
+          key: sccache-build-${{ forge.run_id }}
           restore-keys: sccache-build-
 
       - name: Compile everything
@@ -101,13 +105,21 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-      # A failed job does not save the cache above. Without this, the next run would compile it all again.
-      - name: Keep the compiler cache after a failure
-        if: ${{ failure() }}
+      - name: Save the cargo downloads
+        if: ${{ always() && steps.registry.outputs.cache-hit != 'true' }}
+        uses: https://data.forgejo.org/actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-registry-${{ hashFiles('Cargo.lock') }}
+
+      - name: Save the compiler cache
+        if: ${{ always() }}
         uses: https://data.forgejo.org/actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/sccache
-          key: sccache-build-${{ hashFiles('Cargo.lock', 'mise.toml', '.cargo/config.toml') }}-partial
+          key: sccache-build-${{ forge.run_id }}
 
       - name: Compiler cache statistics
         if: ${{ always() }}
@@ -139,10 +151,10 @@ jobs:
           key: cargo-registry-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-registry-
 
-      - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: https://data.forgejo.org/actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/sccache
-          key: sccache-lint-${{ hashFiles('Cargo.lock', 'mise.toml', '.cargo/config.toml') }}
+          key: sccache-lint-${{ forge.run_id }}
           restore-keys: sccache-lint-
 
       - name: Format
@@ -155,13 +167,12 @@ jobs:
       - name: Known vulnerabilities in dependencies
         run: mise run audit
 
-      # A failed job does not save the cache above. Without this, the next run would compile it all again.
-      - name: Keep the compiler cache after a failure
-        if: ${{ failure() }}
+      - name: Save the compiler cache
+        if: ${{ always() }}
         uses: https://data.forgejo.org/actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/sccache
-          key: sccache-lint-${{ hashFiles('Cargo.lock', 'mise.toml', '.cargo/config.toml') }}-partial
+          key: sccache-lint-${{ forge.run_id }}
 
       - name: Compiler cache statistics
         if: ${{ always() }}
