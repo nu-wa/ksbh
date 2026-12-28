@@ -31,7 +31,13 @@ pub(in crate::provider::gateway) fn build(
         None => Api::<Gateway>::all(client.clone()),
     };
 
-    let controller = Controller::<Gateway>::new(gateway_api, watcher::Config::default());
+    // `Controller::new` is triggered by applied objects only, so a deletion would wait for the
+    // periodic sweep. Watching the same objects again triggers on deletions too, and the
+    // reconcile that follows finds the object gone and withdraws it.
+    let controller = Controller::<Gateway>::new(gateway_api.clone(), watcher::Config::default())
+        .watches(gateway_api, watcher::Config::default(), |gateway: Gateway| {
+            Some(ObjectRef::from_obj(&gateway))
+        });
     let gateways_for_classes = controller.store();
     let gateways_for_secrets = controller.store();
     let gateways_for_namespaces = controller.store();

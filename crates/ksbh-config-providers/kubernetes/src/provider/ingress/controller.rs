@@ -33,7 +33,13 @@ pub(in crate::provider) fn build(
         None => Api::<Ingress>::all(client.clone()),
     };
 
-    let controller = Controller::<Ingress>::new(ingress_api, watcher::Config::default());
+    // `Controller::new` is triggered by applied objects only, so a deletion would wait for the
+    // periodic sweep. Watching the same objects again triggers on deletions too, and the
+    // reconcile that follows finds the object gone and withdraws it.
+    let controller = Controller::<Ingress>::new(ingress_api.clone(), watcher::Config::default())
+        .watches(ingress_api, watcher::Config::default(), |ingress: Ingress| {
+            Some(ObjectRef::from_obj(&ingress))
+        });
     let ingresses = controller.store();
     let services_for_ingresses = ingresses.clone();
 

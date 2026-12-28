@@ -38,10 +38,16 @@ pub(crate) fn build(
     watch_namespace: &Option<String>,
     ksbh_namespace: &str,
 ) -> Controller<ModuleConfiguration> {
-    let controller = Controller::<ModuleConfiguration>::new(
-        Api::<ModuleConfiguration>::all(client.clone()),
-        watcher::Config::default(),
-    );
+    let module_api = Api::<ModuleConfiguration>::all(client.clone());
+    // `Controller::new` is triggered by applied objects only, so a deletion would wait for the
+    // periodic sweep. Watching the same objects again triggers on deletions too, and the
+    // reconcile that follows finds the object gone and withdraws it.
+    let controller = Controller::<ModuleConfiguration>::new(module_api.clone(), watcher::Config::default())
+        .watches(
+            module_api,
+            watcher::Config::default(),
+            |module: ModuleConfiguration| Some(ObjectRef::from_obj(&module)),
+        );
     let modules = controller.store();
     let modules_for_secrets = modules.clone();
     let modules_for_namespace = modules;

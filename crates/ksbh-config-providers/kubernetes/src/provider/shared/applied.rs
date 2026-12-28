@@ -57,6 +57,7 @@ pub(in crate::provider) async fn publish(
     );
 
     runtime.apply(updates).await?;
+    tracing::debug!(object = ?key, source = ?source_id, "published");
 
     applied.insert(
         key,
@@ -91,6 +92,7 @@ pub(in crate::provider) async fn withdraw(
     );
 
     runtime.apply(updates).await?;
+    tracing::debug!(object = ?key, "withdrawn");
     applied.remove(key);
 
     Ok(())
