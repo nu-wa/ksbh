@@ -13,6 +13,9 @@ configProvider:
     # Empty watches all namespaces. With a namespace, Secrets, Services and Ingresses are only
     # readable there, so module secretRefs have to point into it.
     watchNamespace: ""
+    # Maps to provider.gateway_service: namespace/name of the Service whose addresses Gateways
+    # report in their status. Empty uses the Service this chart creates.
+    gatewayService: ""
     # Maps to provider.retry_interval.
     retryInterval: 5s
   # Used only in file mode. Rendered as provider.yaml, the file provider's own
@@ -118,6 +121,9 @@ app:
     compression: "off"
     compressionLevel: 4
     trustedProxies: []
+    # A page served, with status 404, for requests no route matches, for example
+    # { host: example.org, path: /404 }. Null uses KSBH's own 404 page.
+    notFound: null
 
   # wasm.* in RawConfiguration.
   wasm:

@@ -10,9 +10,11 @@ use k8s_openapi::api::{
 };
 use ksbh_core::{
     certs::CertificateDefinition,
-    routing::{HostMatch, PathType, RouteDefinition},
+    routing::{HostMatch, PathType, RouteConditions, RouteDefinition, RouteFilters, RouteScheme},
     runtime::{FallbackDefinition, SourceDefinition, SourceId},
 };
+
+use crate::provider::shared::normalize_host;
 
 /// Structural problems with an Ingress. Each one keeps the last valid state.
 #[derive(Debug, thiserror::Error)]
@@ -42,15 +44,6 @@ pub(super) enum TranslateError {
 pub(super) struct Translated {
     pub(super) source: SourceDefinition,
     pub(super) certificates: Vec<CertificateDefinition>,
-}
-
-/// Lowercases a host and removes one trailing dot.
-pub(super) fn normalize_host(host: &str) -> String {
-    let lowered = host.to_ascii_lowercase();
-    lowered
-        .strip_suffix('.')
-        .unwrap_or(lowered.as_str())
-        .to_string()
 }
 
 /// Names of the Services an Ingress routes to. A name can appear more than once.
@@ -135,6 +128,9 @@ pub(super) fn translate(
                 host: host.clone(),
                 path: route_path,
                 path_type,
+                scheme: RouteScheme::Any,
+                conditions: RouteConditions::default(),
+                filters: RouteFilters::default(),
                 target,
                 modules: modules.clone(),
             });

@@ -32,6 +32,7 @@ data:
       {{- else }}
       type: kubernetes
       ingress_class: "ksbh"
+      gateway_service: {{ .Values.configProvider.kubernetes.gatewayService | default (printf "%s/%s" .Release.Namespace (include "ksbh.fullname" .)) | quote }}
       {{- with .Values.configProvider.kubernetes.watchNamespace }}
       watch_namespace: {{ . | quote }}
       {{- end }}
@@ -73,6 +74,11 @@ data:
       compression_level: {{ .Values.app.proxy.compressionLevel }}
       trusted_proxies:
         {{- toYaml .Values.app.proxy.trustedProxies | nindent 8 }}
+      {{- with .Values.app.proxy.notFound }}
+      not_found:
+        host: {{ .host | quote }}
+        path: {{ .path | quote }}
+      {{- end }}
     {{- if .Values.app.pyroscopeUrl }}
 
     observability:

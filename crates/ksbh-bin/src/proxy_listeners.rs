@@ -65,6 +65,8 @@ impl Service for ProxyListeners {
         let mut server_options = pingora::apps::HttpServerOptions::default();
         // HTTP/1 connections are closed after 60 idle seconds too.
         server_options.h2_idle_timeout = Some(::std::time::Duration::from_secs(60));
+        // Clients that speak HTTP/2 without TLS, such as gRPC, send the HTTP/2 preface at once.
+        server_options.h2c = true;
         let head_limit = self.config.proxy.max_request_head_bytes;
         server_options.h1_header_size_limit =
             Some(usize::try_from(head_limit).unwrap_or(usize::MAX));

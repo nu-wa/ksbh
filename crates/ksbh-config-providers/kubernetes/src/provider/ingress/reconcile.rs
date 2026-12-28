@@ -4,19 +4,16 @@ use k8s_openapi::api::{
     core::v1::{Secret, Service},
     networking::v1::Ingress,
 };
-use ksbh_core::{
-    certs::CertificateId,
-    runtime::{RuntimeUpdate, SourceId},
-};
+use ksbh_core::runtime::SourceId;
 use kube::{Api, runtime::controller::Action};
 
-use super::{
-    context::{Applied, Context, ObjectKey},
+use super::{context::Context, translate};
+use crate::provider::{
     error::ReconcileError,
-    translate,
+    shared::{self, ObjectKey},
 };
 
-pub(super) async fn reconcile(
+pub(in crate::provider) async fn reconcile(
     ingress: Arc<Ingress>,
     ctx: Arc<Context>,
 ) -> Result<Action, ReconcileError> {
@@ -36,7 +33,7 @@ pub(super) async fn reconcile(
         .and_then(|spec| spec.ingress_class_name.as_deref());
 
     if class != Some(ctx.ingress_class.as_str()) {
-        remove_ingress(&ctx, &key).await?;
+        shared::withdraw(&ctx.runtime, &ctx.applied, &key).await?;
         return Ok(Action::await_change());
     }
 
@@ -111,79 +108,22 @@ pub(super) async fn reconcile(
         }
     };
 
-    let certificate_ids: Vec<CertificateId> = translated
-        .certificates
-        .iter()
-        .map(|certificate| certificate.id.clone())
-        .collect();
-
-    let mut applied = ctx.applied.lock().await;
-    let mut updates = Vec::new();
-
-    if let Some(previous) = applied.get(&key) {
-        if previous.source != source {
-            updates.push(RuntimeUpdate::RemoveSource(previous.source.clone()));
-        }
-
-        updates.extend(
-            previous
-                .certificates
-                .iter()
-                .filter(|id| !certificate_ids.contains(id))
-                .cloned()
-                .map(RuntimeUpdate::RemoveCertificate),
-        );
-    }
-
-    updates.push(RuntimeUpdate::ReplaceSource(translated.source));
-    updates.extend(
-        translated
-            .certificates
-            .into_iter()
-            .map(RuntimeUpdate::ReplaceCertificate),
+    let published = shared::publish(
+        &ctx.runtime,
+        &ctx.applied,
+        key,
+        translated.source,
+        translated.certificates,
     );
 
-    if let Err(err) = ctx.runtime.apply(updates).await {
+    if let Err(err) = published.await {
         tracing::warn!(
             ingress = %name,
             namespace = %namespace,
             error = %err,
             "runtime rejected Ingress; keeping its last valid state"
         );
-        return Ok(Action::await_change());
     }
 
-    applied.insert(
-        key,
-        Applied {
-            source,
-            certificates: certificate_ids,
-        },
-    );
-
     Ok(Action::await_change())
-}
-
-/// Removes everything KSBH published for one Ingress. Called on delete, on a
-/// class change, and by the periodic sweep for Ingresses that disappeared.
-pub(super) async fn remove_ingress(ctx: &Context, key: &ObjectKey) -> Result<(), ReconcileError> {
-    let mut applied = ctx.applied.lock().await;
-
-    let Some(previous) = applied.get(key) else {
-        return Ok(());
-    };
-
-    let mut updates = vec![RuntimeUpdate::RemoveSource(previous.source.clone())];
-    updates.extend(
-        previous
-            .certificates
-            .iter()
-            .cloned()
-            .map(RuntimeUpdate::RemoveCertificate),
-    );
-
-    ctx.runtime.apply(updates).await?;
-    applied.remove(key);
-
-    Ok(())
 }

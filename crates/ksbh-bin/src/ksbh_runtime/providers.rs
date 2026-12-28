@@ -51,6 +51,7 @@ impl KsbhRuntime {
         let ProviderConfig::Kubernetes {
             watch_namespace,
             ingress_class,
+            gateway_service,
             retry_interval,
         } = provider
         else {
@@ -73,6 +74,7 @@ impl KsbhRuntime {
         let controller = match KubeConfigProvider::new(
             watch_namespace,
             ingress_class,
+            gateway_service,
             retry_interval,
             shared.state.clone(),
             on_ready,

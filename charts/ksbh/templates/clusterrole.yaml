@@ -17,6 +17,17 @@ rules:
     resources:
       - namespaces
     verbs: [get, list, watch]
+  # GatewayClasses are cluster-scoped, so they are read cluster-wide in both modes.
+  - apiGroups:
+      - "gateway.networking.k8s.io"
+    resources:
+      - gatewayclasses
+    verbs: [get, list, watch]
+  - apiGroups:
+      - "gateway.networking.k8s.io"
+    resources:
+      - gatewayclasses/status
+    verbs: [patch]
   {{- if not $namespaced }}
   - apiGroups:
       - "networking.k8s.io"
@@ -24,8 +35,26 @@ rules:
       - ingresses
     verbs: [get, list, watch]
   - apiGroups:
+      - "gateway.networking.k8s.io"
+    resources:
+      - gateways
+      - httproutes
+      - grpcroutes
+      - referencegrants
+      - backendtlspolicies
+    verbs: [get, list, watch]
+  - apiGroups:
+      - "gateway.networking.k8s.io"
+    resources:
+      - gateways/status
+      - httproutes/status
+      - grpcroutes/status
+      - backendtlspolicies/status
+    verbs: [patch]
+  - apiGroups:
       - ""
     resources:
+      - configmaps
       - secrets
       - services
     verbs: [get, list, watch]
@@ -47,8 +76,26 @@ rules:
       - ingresses
     verbs: [get, list, watch]
   - apiGroups:
+      - "gateway.networking.k8s.io"
+    resources:
+      - gateways
+      - httproutes
+      - grpcroutes
+      - referencegrants
+      - backendtlspolicies
+    verbs: [get, list, watch]
+  - apiGroups:
+      - "gateway.networking.k8s.io"
+    resources:
+      - gateways/status
+      - httproutes/status
+      - grpcroutes/status
+      - backendtlspolicies/status
+    verbs: [patch]
+  - apiGroups:
       - ""
     resources:
+      - configmaps
       - secrets
       - services
     verbs: [get, list, watch]

@@ -2,12 +2,12 @@ use ::std::collections::BTreeMap;
 
 use k8s_openapi::api::{core::v1::Secret, networking::v1::IngressTLS};
 use ksbh_core::{
-    certs::{CertificateDefinition, CertificateId, CertificateMaterial},
+    certs::{CertificateDefinition, CertificateId},
     routing::HostMatch,
     runtime::SourceId,
 };
 
-use super::normalize_host;
+use crate::provider::shared::{self, normalize_host};
 
 /// Builds certificate definitions from an Ingress's TLS entries. A host is bound
 /// to a certificate only when it also appears in an Ingress rule. A Secret
@@ -58,42 +58,7 @@ pub(super) fn certificate_definitions(
     let mut definitions = Vec::with_capacity(hosts_by_secret.len());
 
     for (secret_name, hosts) in hosts_by_secret {
-        let material = match secrets.get(&secret_name) {
-            // Not fetched in this reconcile: keep any prior valid certificate.
-            None => {
-                tracing::warn!(secret = %secret_name, "Ingress TLS Secret was not read");
-                CertificateMaterial::TemporarilyUnavailable
-            }
-            // Fetched and confirmed absent: the prior certificate is removed.
-            Some(None) => {
-                tracing::warn!(secret = %secret_name, "Ingress TLS Secret does not exist");
-                CertificateMaterial::ConfirmedAbsent
-            }
-            Some(Some(secret)) if secret.type_.as_deref() != Some("kubernetes.io/tls") => {
-                tracing::warn!(secret = %secret_name, "Ingress TLS Secret has the wrong type");
-                CertificateMaterial::TemporarilyUnavailable
-            }
-            Some(Some(secret)) => {
-                let pair = secret
-                    .data
-                    .as_ref()
-                    .and_then(|data| Some((data.get("tls.crt")?, data.get("tls.key")?)));
-
-                match pair {
-                    Some((certificate, key)) => CertificateMaterial::Available {
-                        certificate_chain_pem: certificate.0.clone(),
-                        private_key_pem: key.0.clone(),
-                    },
-                    None => {
-                        tracing::warn!(
-                            secret = %secret_name,
-                            "Ingress TLS Secret is missing tls.crt or tls.key"
-                        );
-                        CertificateMaterial::TemporarilyUnavailable
-                    }
-                }
-            }
-        };
+        let material = shared::certificate_material(&secret_name, secrets);
 
         definitions.push(CertificateDefinition {
             id: CertificateId::new(source.clone(), secret_name),

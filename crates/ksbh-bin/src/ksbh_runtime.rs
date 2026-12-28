@@ -272,7 +272,8 @@ impl ServiceWithDependents for KsbhRuntime {
                     self.run_file(path, &shared, ready, shutdown.clone()).await;
                 }
                 kubernetes @ ProviderConfig::Kubernetes { .. } => {
-                    self.run_kubernetes(kubernetes, &shared, ready, shutdown.clone())
+                    // The Kubernetes provider's future is large; keep it off the stack.
+                    Box::pin(self.run_kubernetes(kubernetes, &shared, ready, shutdown.clone()))
                         .await;
                 }
             }

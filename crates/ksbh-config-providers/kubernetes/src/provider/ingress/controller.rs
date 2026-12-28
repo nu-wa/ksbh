@@ -16,14 +16,15 @@ use kube::{
     },
 };
 
-use super::{
-    context::{Context, ObjectKey},
-    error, reconcile, translate,
+use super::{context::Context, reconcile, translate};
+use crate::provider::{
+    error,
+    shared::{self, ObjectKey},
 };
 
 /// Builds the Ingress controller with Service and TLS Secret watches that map
 /// related changes back to dependent Ingresses.
-pub(super) fn build(
+pub(in crate::provider) fn build(
     client: &kube::Client,
     watch_namespace: &Option<String>,
 ) -> Controller<Ingress> {
@@ -110,7 +111,7 @@ pub(super) fn build(
 
 /// Runs the Ingress controller until its stream ends. Also removes sources whose
 /// Ingress was deleted, from both `ObjectNotFound` events and the periodic sweep.
-pub(super) async fn run(controller: Controller<Ingress>, context: Arc<Context>) {
+pub(in crate::provider) async fn run(controller: Controller<Ingress>, context: Arc<Context>) {
     let mut stream = ::std::pin::pin!(controller.run(
         |ingress: Arc<Ingress>, ctx: Arc<Context>| reconcile::reconcile(ingress, ctx),
         |_ingress: Arc<Ingress>, err: &error::ReconcileError, ctx: Arc<Context>| {
@@ -139,7 +140,7 @@ pub(super) async fn run(controller: Controller<Ingress>, context: Arc<Context>) 
                         };
                         let key: ObjectKey = (namespace, object.name.clone());
 
-                        if let Err(err) = reconcile::remove_ingress(&context, &key).await {
+                        if let Err(err) = shared::withdraw(&context.runtime, &context.applied, &key).await {
                             tracing::warn!(error = %err, "failed to remove deleted Ingress; retrying on next sweep");
                         }
                     }
@@ -171,7 +172,7 @@ pub(super) async fn run(controller: Controller<Ingress>, context: Arc<Context>) 
                         continue;
                     }
 
-                    if let Err(err) = reconcile::remove_ingress(&context, &key).await {
+                    if let Err(err) = shared::withdraw(&context.runtime, &context.applied, &key).await {
                         tracing::warn!(error = %err, "failed to remove absent Ingress; retrying on next sweep");
                     }
                 }

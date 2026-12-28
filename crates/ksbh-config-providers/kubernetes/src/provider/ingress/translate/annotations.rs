@@ -39,6 +39,8 @@ pub(super) fn parse(annotations: &BTreeMap<String, String>) -> Result<Annotation
             alternative_name: annotations
                 .get(constants::KSBH_ANNOTATION_UPSTREAM_TLS_ALTERNATIVE_NAME)
                 .map(|value| value.trim().to_string()),
+            ca: None,
+            subject_alt_names: Vec::new(),
         })
     } else {
         let ignored_options = [
