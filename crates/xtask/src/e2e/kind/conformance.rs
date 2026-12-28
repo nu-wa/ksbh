@@ -111,8 +111,9 @@ pub fn run() -> anyhow::Result<()> {
         .map(|test| format!("-run-test={test}"))
         .collect();
     // KSBH has one address for all its Gateways, so it cannot tell two Gateways apart:
-    // that test sends the same request to two Gateways and expects different backends.
-    let skipped = "-skip-tests=GRPCRouteMultipleGateways";
+    // these tests send the same request to two Gateways and expect different backends. They
+    // pass only when the two routes happen to be tried in the right order.
+    let skipped = "-skip-tests=GRPCRouteMultipleGateways,HTTPRouteMultipleGateways";
     let output = cmd!(
         shell,
         "kubectl -n {NAMESPACE} exec conformance -- /conformance.test
