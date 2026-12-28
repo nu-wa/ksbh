@@ -78,6 +78,17 @@ impl super::ProxyService {
             } else {
                 String::new()
             },
+            user_agent: if logged {
+                session
+                    .req_header()
+                    .headers
+                    .get(http::header::USER_AGENT)
+                    .map_or_else(String::new, |value| {
+                        String::from_utf8_lossy(value.as_bytes()).into_owned()
+                    })
+            } else {
+                String::new()
+            },
             pingora_error: pingora_error.map(|error| format!("{error:?}")),
             metric: request_metric,
         });

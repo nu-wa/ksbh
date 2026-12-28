@@ -25,7 +25,8 @@ impl super::ProxyService {
                 pingora::ErrorSource::Downstream => match pingora_error.etype() {
                     pingora::ErrorType::ReadError
                     | pingora::ErrorType::WriteError
-                    | pingora::ErrorType::ConnectionClosed => {
+                    | pingora::ErrorType::ConnectionClosed
+                    | pingora::ErrorType::H2Error => {
                         return pingora::proxy::FailToProxy {
                             error_code: 0,
                             can_reuse_downstream: false,

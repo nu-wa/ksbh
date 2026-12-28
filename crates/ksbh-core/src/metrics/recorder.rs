@@ -28,6 +28,7 @@ pub struct Request {
     pub metric: RequestMetric,
     pub host: String,
     pub path: String,
+    pub user_agent: String,
     pub pingora_error: Option<String>,
 }
 
@@ -98,6 +99,7 @@ fn report(request: Request) {
         metric,
         host,
         path,
+        user_agent,
         pingora_error,
     } = request;
     let method = metric
@@ -111,9 +113,9 @@ fn report(request: Request) {
     let client_ip = metric.client_ip.map(tracing::field::display);
 
     if tracing::enabled!(tracing::Level::DEBUG) {
-        tracing::debug!(target: "ksbh_core::proxy::service::logging", request_id = %metric.req_id, method, host, path, status, target, outcome, duration_ms, client_ip, modules = ?metric.modules, pingora_error = ?pingora_error, "request completed");
+        tracing::debug!(target: "ksbh_core::proxy::service::logging", request_id = %metric.req_id, method, host, path, user_agent, status, target, outcome, duration_ms, client_ip, modules = ?metric.modules, pingora_error = ?pingora_error, "request completed");
     } else {
-        tracing::info!(target: "ksbh_core::proxy::service::logging", request_id = %metric.req_id, method, host, path, status, target, outcome, duration_ms, client_ip, "request completed");
+        tracing::info!(target: "ksbh_core::proxy::service::logging", request_id = %metric.req_id, method, host, path, user_agent, status, target, outcome, duration_ms, client_ip, "request completed");
     }
 
     metric.observe_prometheus();
@@ -153,6 +155,7 @@ mod tests {
                     error: None,
                 },
                 host: "recorder.test".to_string(),
+                user_agent: String::new(),
                 path: "/".to_string(),
                 pingora_error: None,
             });
