@@ -1,6 +1,6 @@
 +++
 title = "Production Considerations"
-weight = 34
+weight = 35
 path = "/docs/deployment/production/"
 [extra]
 description = "Read this before real use"

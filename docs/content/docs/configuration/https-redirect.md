@@ -33,6 +33,7 @@ You switch it per route with the module lists, using the name `https-redirect`. 
 
 - File provider: `excluded_modules: [https-redirect]` or `modules: [https-redirect]` on an ingress.
 - Kubernetes: `ksbh.rs/excluded-modules: "https-redirect"` or `ksbh.rs/modules: "https-redirect"` on an Ingress.
+- Gateway API: an HTTPRoute is never redirected by `on`. A `RequestRedirect` filter with `scheme: https` opts a rule in. See [Gateway API](/docs/deployment/gateway-api/).
 
 If a route both enables and excludes it, it is redirected. Exclude it on routes that must answer over plain HTTP, such as ACME HTTP-01 challenges.
 

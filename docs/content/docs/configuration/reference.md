@@ -30,6 +30,7 @@ listeners:
 provider:
   type: kubernetes           # or: type: file, path: provider.yaml
   ingress_class: ksbh
+  gateway_service: null      # namespace/name of KSBH's Service; Gateways report its addresses
   watch_namespace: null      # null watches all namespaces
   retry_interval: 5s
 
@@ -97,6 +98,7 @@ proxy:
     ipv6_network: 48
   ja4: false                 # fingerprint TLS clients for modules
   asn_database: null         # path to a MaxMind ASN .mmdb, for modules
+  not_found: null            # { host: example.org, path: /404 }: page served, with status 404, for unrouted requests
 
 tls:
   fallback: null             # { certificate_chain: <secret>, private_key: <secret> }

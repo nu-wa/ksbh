@@ -98,6 +98,7 @@ When something is wrong:
 provider:
   type: kubernetes
   ingress_class: ksbh
+  gateway_service: ksbh/ksbh   # namespace/name of KSBH's own Service; the Helm chart sets it
   watch_namespace: null
   retry_interval: 5s
 ```
@@ -108,5 +109,6 @@ KSBH watches:
 - `Service` resources, to resolve backends
 - TLS `Secret` resources named by those Ingresses, for certificates
 - `ModuleConfiguration` resources, for module instances, plus the Secrets they reference
+- When the Gateway API CRDs are installed: `Gateway` resources of the configured class, the `HTTPRoute` resources attached to them, `ReferenceGrant` and `BackendTLSPolicy` resources, and the ConfigMaps and Secrets holding those policies' CAs
 
-See [Kubernetes deployment](/docs/deployment/kubernetes/) for annotations and [CRDs](/docs/deployment/crds/) for the module resource.
+See [Kubernetes deployment](/docs/deployment/kubernetes/) for annotations, [Gateway API](/docs/deployment/gateway-api/) for Gateways and HTTPRoutes, and [CRDs](/docs/deployment/crds/) for the module resource.

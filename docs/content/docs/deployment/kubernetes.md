@@ -12,7 +12,7 @@ description = "Run KSBH as an Ingress controller with the Helm chart"
 helm install ksbh ./charts/ksbh --namespace ksbh --create-namespace
 ```
 
-KSBH then serves every `Ingress` with `ingressClassName: ksbh`, using the Services and TLS Secrets those Ingresses name, and runs the modules defined by `ModuleConfiguration` resources.
+KSBH then serves every `Ingress` with `ingressClassName: ksbh`, using the Services and TLS Secrets those Ingresses name, and runs the modules defined by `ModuleConfiguration` resources. When the Gateway API CRDs are installed, it also serves Gateways and HTTPRoutes: see [Gateway API](/docs/deployment/gateway-api/).
 
 ## Values you will want
 
@@ -100,7 +100,7 @@ spec:
 
 ## What is supported as a backend
 
-Single-stack `ClusterIP`, `NodePort` and `LoadBalancer` Services. Traffic goes to the Service's cluster IP. Headless, `ExternalName` and dual-stack Services answer `503`, as does an Ingress whose Service does not exist yet.
+Single-stack `ClusterIP`, `NodePort` and `LoadBalancer` Services. Traffic goes to the Service's cluster IP. A headless Service is reached by its DNS name, on the `targetPort` (a number, not a port name). `ExternalName` and dual-stack Services answer `503`, as does an Ingress whose Service does not exist yet.
 
 ## gRPC and other HTTP/2 backends
 
