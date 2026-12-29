@@ -15,6 +15,8 @@
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const progressBar = document.getElementById("loading-progress");
   const AMBER = "#ffb732";
+  // The city is drawn in the page text colour, so it follows the theme.
+  const INK = getComputedStyle(canvas).color;
   // Sky dots go from dim to bright blue.
   const BLUES = Array.from({ length: 8 }, (_, i) => {
     const mix = (from, to) => Math.round(from + ((to - from) * i) / 7);
@@ -183,11 +185,11 @@
       return list;
     };
     const grown = (fromBottom) => ease((time - fromBottom * 0.012) / 0.5);
-    while (rowsBuilt < rows && grown(rowsBuilt) === 1) dots(layerCtx, "#fff", row(rows - 1 - rowsBuilt++, 1));
+    while (rowsBuilt < rows && grown(rowsBuilt) === 1) dots(layerCtx, INK, row(rows - 1 - rowsBuilt++, 1));
     ctx.drawImage(layer, 0, 0, width, height);
     const growing = [];
     for (let i = rowsBuilt; i < rows && grown(i) > 0; i++) growing.push(...row(rows - 1 - i, grown(i)));
-    dots(ctx, "#fff", growing);
+    dots(ctx, INK, growing);
   };
 
   const drawSky = (time, step) => {
@@ -243,7 +245,7 @@
       const size = 0.17 + 0.08 * Math.sin(time * 0.8 + phase * 40) + 0.3 * glow[i];
       twinkle.push(x, y, cell * size * ease(time - phase) * (1 - dawn));
     }
-    dots(ctx, "#fff", twinkle);
+    dots(ctx, INK, twinkle);
   };
 
   const drawWindows = (time, step) => {
