@@ -14,7 +14,7 @@
 
 use ksbh_modules_sdk::{
     Call, Module, ModuleConfig, ModuleError, ModuleMetadata, Outcome, config_value,
-    continue_request, data, log_warn, module_metadata, request_call, respond_text,
+    continue_request, data, log_warn, module_metadata, request_call, respond,
 };
 
 pub struct IpFilter;
@@ -73,11 +73,11 @@ impl Module for IpFilter {
         let has_allow = config_value(&call.configuration, "allow").is_some();
 
         Ok(match (denied, allowed) {
-            (Ok(true), _) => respond_text(403, "forbidden"),
+            (Ok(true), _) => respond(403, Vec::new()),
             (Ok(false), Ok(true)) => continue_request(),
             (Ok(false), Ok(false)) if !has_allow => continue_request(),
-            (Ok(false), Ok(false)) => respond_text(403, "forbidden"),
-            _ if closed => respond_text(403, "forbidden"),
+            (Ok(false), Ok(false)) => respond(403, Vec::new()),
+            _ if closed => respond(403, Vec::new()),
             _ => continue_request(),
         })
     }

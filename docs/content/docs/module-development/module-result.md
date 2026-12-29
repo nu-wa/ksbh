@@ -3,6 +3,7 @@ title = "Module Result"
 weight = 30
 path = "/docs/module-development/module-result/"
 [extra]
+icon = "file-text"
 description = "What a module can return"
 +++
 
@@ -32,6 +33,8 @@ Ok(respond!(200, text: "hello"))
 Ok(redirect(302, "/login"))
 Ok(respond_html(401, "<h1>Sign in</h1>"))
 ```
+
+An error status (400 to 599) with no body, like `respond!(403)`, gets KSBH's built-in error page. Give the response a body to send your own instead.
 
 For other headers, build a `Response` and return `Outcome::Respond(response)`. Answering ends the chain: later modules and the backend do not see the request.
 

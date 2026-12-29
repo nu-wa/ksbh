@@ -117,54 +117,54 @@ impl Module for ProofOfWork {
         // Challenge submission.
         if path == POW_PATH {
             if !is_get {
-                return Ok(respond!(400, text: "Invalid METHOD"));
+                return Ok(respond!(400));
             }
 
             let challenge = match query("challenge") {
                 Some(challenge) if !challenge.is_empty() => challenge.to_string(),
-                _ => return Ok(respond!(400, text: "Invalid Form Data")),
+                _ => return Ok(respond!(400)),
             };
 
             let Some(nonce) = query("nonce").and_then(|value| value.parse::<u64>().ok()) else {
-                return Ok(respond!(400, text: "Invalid Form Data"));
+                return Ok(respond!(400));
             };
 
             let parts: Vec<&str> = challenge.split('.').collect();
             let [issued_part, difficulty_part, salt_part, signature] = parts.as_slice() else {
-                return Ok(respond!(400, text: "Invalid challenge format"));
+                return Ok(respond!(400));
             };
 
             let Ok(issued_at) = issued_part.parse::<u64>() else {
-                return Ok(respond!(400, text: "Invalid timestamp"));
+                return Ok(respond!(400));
             };
 
             let effective_difficulty = match difficulty_part.parse::<usize>() {
                 Ok(value) if value >= 1 => value,
-                _ => return Ok(respond!(400, text: "Invalid difficulty")),
+                _ => return Ok(respond!(400)),
             };
 
             let Ok(salt) = salt_part.parse::<u32>() else {
-                return Ok(respond!(400, text: "Invalid challenge format"));
+                return Ok(respond!(400));
             };
 
             if create_challenge(&key, issued_at, effective_difficulty, salt, &address()?.id)
                 != challenge
             {
-                return Ok(respond!(400, text: "Invalid signature"));
+                return Ok(respond!(400));
             }
 
             if now > issued_at + CHALLENGE_MAX_AGE_SECONDS {
-                return Ok(respond!(400, text: "Challenge expired"));
+                return Ok(respond!(400));
             }
 
             if !verify_pow(&challenge, nonce, effective_difficulty) {
-                return Ok(respond!(400, text: "Invalid proof"));
+                return Ok(respond!(400));
             }
 
             if config_value(&call.configuration, "browser_checks") == Some("true")
                 && query("env") != Some("ok")
             {
-                return Ok(respond!(403, text: "Automated browser detected"));
+                return Ok(respond!(403));
             }
 
             // Kept for as long as the challenge could still pass the age check above.
@@ -175,7 +175,7 @@ impl Module for ProofOfWork {
             )
             .map_err(|error| ModuleError::HostOperationFailed(format!("{error:?}")))?;
             if !first_use {
-                return Ok(respond!(400, text: "Challenge already used"));
+                return Ok(respond!(400));
             }
 
             storage::session_set(
@@ -227,7 +227,7 @@ impl Module for ProofOfWork {
             let shared = client::get(client::Scope::Session)
                 .is_some_and(|session| session.distinct_addresses > f64::from(max_addresses));
             if shared {
-                return Ok(respond!(403, text: "This session is used from too many addresses"));
+                return Ok(respond!(403));
             }
 
             return Ok(continue_request());
@@ -238,7 +238,7 @@ impl Module for ProofOfWork {
         let websocket = header(request, "upgrade")
             .is_some_and(|value| value.eq_ignore_ascii_case(b"websocket"));
         if !is_get || websocket {
-            return Ok(respond!(403, text: "Proof of work required"));
+            return Ok(respond!(403));
         }
 
         let base_difficulty = config_value(&call.configuration, "difficulty")

@@ -18,7 +18,7 @@ use ::std::net::Ipv6Addr;
 use ksbh_modules_sdk::{
     Call, DatabaseError, DbValue, Module, ModuleConfig, ModuleError, ModuleMetadata, Outcome,
     config_value, continue_request, database, database_write, log_warn, module_metadata,
-    request_call, respond_text,
+    request_call, respond,
 };
 
 const DEFAULT_BAN_SECONDS: u32 = 86_400;
@@ -117,14 +117,14 @@ impl Module for BanList {
         };
 
         match outcome() {
-            Ok(true) => Ok(respond_text(403, "forbidden")),
+            Ok(true) => Ok(respond(403, Vec::new())),
             Ok(false) => Ok(continue_request()),
             Err(error) => {
                 log_warn!("ban-list: the database failed: {error}");
                 if config_value(&call.configuration, "on_error") == Some("open") {
                     Ok(continue_request())
                 } else {
-                    Ok(respond_text(403, "forbidden"))
+                    Ok(respond(403, Vec::new()))
                 }
             }
         }

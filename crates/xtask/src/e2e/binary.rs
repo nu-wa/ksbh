@@ -6,6 +6,7 @@
 mod attacks;
 pub mod authentik;
 pub mod client;
+mod error_pages;
 mod hardening;
 mod not_found;
 pub mod oidc;
@@ -196,6 +197,9 @@ pub async fn run(storage: Storage) -> anyhow::Result<()> {
     }
     if result.is_ok() {
         result = not_found::run(&client).await;
+    }
+    if result.is_ok() {
+        result = error_pages::run(&client).await;
     }
     // A run that never wrote to Postgres would pass everything above from memory.
     if result.is_ok()

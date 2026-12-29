@@ -20,7 +20,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use ksbh_modules_sdk::{
     Call, Header, Module, ModuleConfig, ModuleError, ModuleMetadata, Outcome, Request, RequestCall,
     Scheme, config_value, continue_request, header, module_metadata, redirect, request_call,
-    respond_text,
+    respond,
 };
 
 const DEFAULT_SESSION_TTL_SECS: u64 = 3600;
@@ -116,7 +116,7 @@ impl Module for Oidc {
         let is_websocket = header(request, "upgrade")
             .is_some_and(|value| value.eq_ignore_ascii_case(b"websocket"));
         if is_websocket && !session_valid {
-            return Ok(respond_text(403, "OIDC required"));
+            return Ok(respond(403, Vec::new()));
         }
 
         if session_valid {
@@ -126,7 +126,7 @@ impl Module for Oidc {
         // Browsers ask for the icon on their own. Starting a login here would replace the one the
         // page itself just started.
         if path == FAVICON_PATH {
-            return Ok(respond_text(401, "OIDC required"));
+            return Ok(respond(401, Vec::new()));
         }
 
         let callback_path = format!("{}{}/callback", call.callback_path, call.module_name);
@@ -222,7 +222,7 @@ fn start_login(
         now,
         settings.enable_refresh,
     ) else {
-        return Ok(respond_text(502, "OIDC provider request failed"));
+        return Ok(respond(502, Vec::new()));
     };
 
     let plaintext =
@@ -275,7 +275,7 @@ fn callback(
     };
 
     let (Some(code), Some(state)) = (query("code"), query("state")) else {
-        return Ok(respond_text(400, "Missing code or state parameter"));
+        return Ok(respond(400, Vec::new()));
     };
 
     let (cipher, bound_to) = flow_cipher(settings, call);
@@ -298,11 +298,11 @@ fn callback(
             rmp_serde::from_slice::<session::Flow>(&plaintext).ok()
         });
     let Some(flow) = flow else {
-        return Ok(respond_text(400, "OIDC flow state not found"));
+        return Ok(respond(400, Vec::new()));
     };
 
     if flow.csrf_token != state {
-        return Ok(respond_text(400, "Invalid state parameter"));
+        return Ok(respond(400, Vec::new()));
     }
 
     if now > flow.time.saturating_add(FLOW_STATE_TTL_SECS) {
@@ -314,7 +314,7 @@ fn callback(
         Ok(refresh_token) => refresh_token,
         Err(error) => {
             ksbh_modules_sdk::log_error!("token exchange failed: {error:#}");
-            return Ok(respond_text(502, "OIDC token exchange failed"));
+            return Ok(respond(502, Vec::new()));
         }
     };
 

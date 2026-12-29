@@ -53,6 +53,23 @@ impl super::ProxyService {
             headers.insert("grpc-message", http::HeaderValue::from_static(message));
         }
 
+        // A module that answers an error with no body gets the built-in error page.
+        if status.as_u16() >= 400
+            && body.as_ref().is_none_or(|body| body.is_empty())
+            && !headers.contains_key(http::header::CONTENT_TYPE)
+            && let Some(page) = Self::error_page(session, status)
+        {
+            body = Some(page);
+            headers.insert(
+                http::header::CONTENT_TYPE,
+                http::HeaderValue::from_static("text/html; charset=utf-8"),
+            );
+            headers.insert(
+                http::header::CACHE_CONTROL,
+                http::HeaderValue::from_static("no-store"),
+            );
+        }
+
         let status_forbids_body = status.is_informational()
             || status == http::StatusCode::NO_CONTENT
             || status == http::StatusCode::NOT_MODIFIED;
@@ -113,6 +130,16 @@ impl super::ProxyService {
         Ok(response)
     }
 
+    fn error_page(session: &Session, status: http::StatusCode) -> Option<bytes::Bytes> {
+        let request = session.req_header();
+        let host = request
+            .uri
+            .host()
+            .or_else(|| request.headers.get(http::header::HOST)?.to_str().ok())
+            .unwrap_or_default();
+        ksbh_ui::error_pages::render_error_page_html(status.as_str(), host).map(bytes::Bytes::from)
+    }
+
     pub(super) async fn write_error_response(
         &self,
         session: &mut Session,
@@ -122,14 +149,7 @@ impl super::ProxyService {
     ) -> Result<(), ProxyError> {
         // Every generated error status (400-599) has a page. The Content-Type is
         // set only when a page exists.
-        let request = session.req_header();
-        let host = request
-            .uri
-            .host()
-            .or_else(|| request.headers.get(http::header::HOST)?.to_str().ok())
-            .unwrap_or_default();
-        let body = ksbh_ui::error_pages::render_error_page_html(status.as_str(), host)
-            .map(bytes::Bytes::from);
+        let body = Self::error_page(session, status);
 
         if body.is_some() {
             headers.insert(
