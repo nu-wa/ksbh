@@ -17,7 +17,13 @@ const TAG: &str = "2026.8";
 /// Starts Postgres, the server and the worker. They stop when the returned value is dropped.
 pub async fn start() -> anyhow::Result<[ContainerAsync<GenericImage>; 3]> {
     let network = "ksbh-e2e-authentik";
-    let database_name = "ksbh-e2e-authentik-db";
+    // A run that was cancelled leaves its container behind, and a fixed name would then fail
+    // every later run with a 409. The server and worker reach the database by this name.
+    let stamp = ::std::time::SystemTime::now()
+        .duration_since(::std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let database_name = format!("ksbh-e2e-authentik-db-{stamp}");
+    let database_name = database_name.as_str();
     let database = GenericImage::new("postgres", "17-alpine")
         .with_wait_for(WaitFor::message_on_stderr(
             "database system is ready to accept connections",
