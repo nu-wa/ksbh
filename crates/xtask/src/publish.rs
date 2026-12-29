@@ -1,14 +1,16 @@
 use sha2::{Digest, Sha256};
 use xshell::{Shell, cmd};
 
-use crate::{REPO_ROOT, docs, helm_repo};
+use crate::{REPO_ROOT, docs, helm_repo, registry_cleanup};
 
 const DODECA_VERSION: &str = "0.17.0";
 /// Of the Linux x86_64 archive of that version.
 const DODECA_SHA256: &str = "4c27f9689fe632752d947e1bd4a1cec3cad7a8760fe29e5b1132a4f402f0da24";
 
 /// Builds the docs and the Helm repository, then builds and pushes the release, docs and charts
-/// images. Run by CI on `dev` and on `v*` tags. With `dry_run`, stops short of Docker.
+/// images. Run by CI on `dev`, which publishes `<version>-beta.<time>`, and on `main`, which
+/// publishes `<version>` and then deletes the prereleases of it. With `dry_run`, stops short of
+/// Docker.
 pub fn run(dry_run: bool) -> anyhow::Result<()> {
     let shell = Shell::new()?;
     shell.change_dir(REPO_ROOT);
@@ -21,18 +23,30 @@ pub fn run(dry_run: bool) -> anyhow::Result<()> {
     else {
         anyhow::bail!("no version in crates/ksbh-bin/Cargo.toml");
     };
-    let tags = if ref_name == "dev" {
-        let sha = shell.var("SHA")?;
-        let short: String = sha.chars().take(12).collect();
-        let stamp = cmd!(shell, "date -u +%Y%m%d%H%M%S").read()?;
-        vec![format!("{short}-{stamp}"), "latest-dev".to_owned()]
+    anyhow::ensure!(
+        !version.contains('-'),
+        "the version in ksbh-bin is {version}: write only the release, like 0.2.0, CI adds -beta.<time> on dev"
+    );
+    let release = ref_name == "main";
+    anyhow::ensure!(
+        release || ref_name == "dev",
+        "publish runs on dev and main, not on {ref_name}"
+    );
+    let sha = shell.var("SHA")?;
+    let short: String = sha.chars().take(12).collect();
+    let stamp = cmd!(shell, "date -u +%Y%m%d%H%M%S").read()?;
+    // main publishes the release. dev publishes a prerelease that sorts above the one before it,
+    // and the chart's appVersion is that same string, so a chart always starts its own image.
+    let published = if release {
+        version.to_owned()
     } else {
-        anyhow::ensure!(
-            ref_name == format!("v{version}"),
-            "tag {ref_name} does not match the version in ksbh-bin ({version})"
-        );
-        vec![version.to_owned()]
+        format!("{version}-beta.{stamp}")
     };
+    // Flux follows the docs and charts images by the commit and time tag.
+    let mut tags = vec![published.clone(), format!("{short}-{stamp}")];
+    if !release {
+        tags.push("latest-dev".to_owned());
+    }
 
     let installed = cmd!(shell, "ddc --version").ignore_status().read();
     if !installed.is_ok_and(|out| out == format!("ddc {DODECA_VERSION}")) {
@@ -63,8 +77,11 @@ pub fn run(dry_run: bool) -> anyhow::Result<()> {
     }
 
     docs::run(&shell, false)?;
-    // A `dev` push would freeze the chart version before its release image exists.
-    helm_repo::run(&shell, ref_name != "dev")?;
+    let added = helm_repo::run(&shell, true, Some(&published))?;
+    if release && !added {
+        println!("{version} is already released: bump the version in ksbh-bin to release again");
+        return Ok(());
+    }
 
     let harbor = shell.var("HARBOR_HOST")?;
     let dockerhub = match shell.var("DOCKERHUB_REPOSITORY") {
@@ -72,7 +89,7 @@ pub fn run(dry_run: bool) -> anyhow::Result<()> {
         _ => format!("{}/ksbh", shell.var("DOCKERHUB_USERNAME")?),
     };
     let images = [
-        (dockerhub, "docker/build/release.Dockerfile"),
+        (dockerhub.clone(), "docker/build/release.Dockerfile"),
         (
             format!("{harbor}/registry/ksbh-docs"),
             "docker/build/docs-site.Dockerfile",
@@ -124,6 +141,10 @@ pub fn run(dry_run: bool) -> anyhow::Result<()> {
             "docker buildx build --push --file {dockerfile} {args...} ."
         )
         .run()?;
+    }
+
+    if release {
+        registry_cleanup::run(&shell, version, &dockerhub)?;
     }
     Ok(())
 }

@@ -5,16 +5,14 @@ on:
     branches:
       - main
       - dev
-    tags:
-      - v*
   pull_request:
   workflow_dispatch:
 
-# A newer push to the same branch or pull request replaces a run that is still going. Releases
-# are left to finish.
+# A newer push to the same branch or pull request replaces a run that is still going. A run on
+# main is left to finish, because it publishes the release.
 concurrency:
   group: ${{ forge.workflow }}-${{ forge.ref }}
-  cancel-in-progress: ${{ !startsWith(forge.ref, 'refs/tags/') }}
+  cancel-in-progress: ${{ forge.ref != 'refs/heads/main' }}
 
 env:
   NO_COLOR: "1"
@@ -81,7 +79,7 @@ jobs:
           cat image.log
         env:
           # Only a release is tested as the slow, fully optimized build that it ships.
-          PROFILE: ${{ startsWith(forge.ref, 'refs/tags/v') && 'release' || 'fast' }}
+          PROFILE: ${{ forge.ref == 'refs/heads/main' && 'release' || 'fast' }}
           # The runner mounts the Docker config read-only, and buildx keeps its state there.
           BUILDX_CONFIG: /tmp/buildx
 
@@ -385,7 +383,7 @@ jobs:
       - e2e-authentik
       - e2e-binary
       - e2e-kind
-    if: ${{ forge.event_name != 'pull_request' && (forge.ref_name == 'dev' || startsWith(forge.ref, 'refs/tags/v')) }}
+    if: ${{ forge.event_name != 'pull_request' && (forge.ref_name == 'dev' || forge.ref_name == 'main') }}
     runs-on: cocaine
     timeout-minutes: 90
     container:

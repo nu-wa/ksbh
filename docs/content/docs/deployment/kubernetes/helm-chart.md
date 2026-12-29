@@ -21,7 +21,7 @@ KSBH then serves every `Ingress` with `ingressClassName: ksbh`, using the Servic
 # values.yaml
 image:
   repository: your-registry/ksbh
-  tag: "0.2.0-beta.1"
+  tag: "0.2.0"
 
 service:
   type: LoadBalancer

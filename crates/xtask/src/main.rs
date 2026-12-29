@@ -17,6 +17,7 @@ mod image;
 mod lab;
 mod pingora;
 mod publish;
+mod registry_cleanup;
 mod release;
 
 /// The repository root, used as the working directory for cargo and helm commands.
@@ -151,7 +152,7 @@ fn main() -> anyhow::Result<()> {
         Command::Demo => demo::run(),
         Command::Changelog => changelog::run(),
         Command::Release { version } => release::run(&version),
-        Command::HelmRepo => helm_repo::run(&xshell::Shell::new()?, true),
+        Command::HelmRepo => helm_repo::run(&xshell::Shell::new()?, true, None).map(|_| ()),
         Command::Publish { dry_run } => publish::run(dry_run),
         Command::Drill { name, group } => drill::run(name.as_deref(), group.as_deref()),
         Command::DrillModules => drill::wasm::prepare(),
