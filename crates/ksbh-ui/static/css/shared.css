@@ -1077,7 +1077,7 @@ html.lenis body {
         max-width: none;
     }
 
-    :is(.ksbh-prose p, .ksbh-home > section):has(> :is(.ksbh-figure)) {
+    :is(.ksbh-prose p, .ksbh-scroll):has(> :is(.ksbh-figure)) {
         overflow-x: auto;
     }
 
@@ -1141,8 +1141,13 @@ html.lenis body {
     .ksbh-links,
     .ksbh-home .ksbh-links,
     .ksbh-home__two,
+    .ksbh-home__flow,
     .ksbh-home__steps {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .ksbh-home__two > div:first-child {
+        position: static;
     }
 
     .ksbh-home__steps li + li {

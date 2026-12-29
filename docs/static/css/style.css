@@ -1073,7 +1073,7 @@ html.lenis, html.lenis body {
     width: 40rem;
     max-width: none;
   }
-  :is(.ksbh-prose p, .ksbh-home > section):has(> :is(.ksbh-figure)) {
+  :is(.ksbh-prose p, .ksbh-scroll):has(> :is(.ksbh-figure)) {
     overflow-x: auto;
   }
   .ksbh-topbar__links {
@@ -1121,8 +1121,11 @@ html.lenis, html.lenis body {
   .ksbh-pagelist a {
     grid-template-columns: minmax(0, 1fr);
   }
-  .ksbh-links, .ksbh-home .ksbh-links, .ksbh-home__two, .ksbh-home__steps {
+  .ksbh-links, .ksbh-home .ksbh-links, .ksbh-home__two, .ksbh-home__flow, .ksbh-home__steps {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .ksbh-home__two > div:first-child {
+    position: static;
   }
   .ksbh-home__steps li + li {
     border-top: 1px solid var(--ksbh-line);

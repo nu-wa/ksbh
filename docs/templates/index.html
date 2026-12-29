@@ -18,7 +18,7 @@
     <div class="ksbh-home">
         <section class="ksbh-home__flow">
             <h2>What happens to a request</h2>
-            <img class="ksbh-figure is-dark" src="/img/request-flow-dark.svg" width="800" height="432" alt="A request goes from the client into KSBH, which finds the route, runs the global modules and then the route modules, and passes it to your app. A module can answer the client itself." /><img class="ksbh-figure is-light" src="/img/request-flow-light.svg" width="800" height="432" alt="" />
+            <div class="ksbh-scroll"><img class="ksbh-figure is-dark" src="/img/request-flow-dark.svg" width="800" height="432" alt="A request goes from the client into KSBH, which finds the route, runs the global modules and then the route modules, and passes it to your app. A module can answer the client itself." /><img class="ksbh-figure is-light" src="/img/request-flow-light.svg" width="800" height="432" alt="" /></div>
             <ol class="ksbh-steps"><li><img src="/icons/globe.svg" alt="" /><b>Client</b>A client sends a request.</li><li><img src="/icons/route.svg" alt="" /><b>Route</b>KSBH finds the route from the host and path.</li><li><img src="/icons/modules.svg" alt="" /><b>Global modules</b>Modules set for every request go first.</li><li><img src="/icons/modules.svg" alt="" /><b>Route modules</b>Then the ones this route chose. A module can answer here.</li><li><img src="/icons/server.svg" alt="" /><b>Your app</b>If no module answered, the request reaches your app.</li></ol>
             <a class="ksbh-home__more" href="/docs/getting-started/how-it-works">How a request is handled</a>
         </section>
