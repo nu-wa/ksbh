@@ -378,6 +378,7 @@ jobs:
 
   publish:
     needs:
+      - build
       - lint
       - unit-tests
       - drills
@@ -410,5 +411,15 @@ jobs:
           # The default token belongs to Forgejo, and GitHub would refuse it.
           github_token: ""
 
+      # The build job already compiled xtask. Publishing runs nothing from cargo itself: the
+      # images are built inside Docker.
+      - uses: https://data.forgejo.org/actions/download-artifact@246d7188e736d3686f6d19628d253ede9697bd55 # v3-node20
+        with:
+          name: prebuilt
+          path: prebuilt
+
+      # Artifacts lose the executable bit.
+      - run: chmod +x prebuilt/xtask
+
       - name: Build and push the release, docs and charts images
-        run: mise run publish
+        run: mise exec -- prebuilt/xtask publish
