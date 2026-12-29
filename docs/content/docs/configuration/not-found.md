@@ -2,6 +2,7 @@
 title = "Not Found Page"
 weight = 32
 [extra]
+icon = "file"
 description = "Serve one of your own pages, with status 404, for requests no route matches"
 +++
 
@@ -19,7 +20,7 @@ proxy:
 
 A request that matches no route, on any host, then gets what `example.org/404` answers, with status `404`. That covers unknown hosts and paths no route covers on known hosts. The address in the browser stays the same: `example.fr/something` shows the page but keeps its URL.
 
-The environment variables are `KSBH__PROXY__NOT_FOUND__HOST` and `KSBH__PROXY__NOT_FOUND__PATH`. With Helm, set `app.proxy.notFound`.
+The [environment variables](/docs/configuration/env-variables) are `KSBH__PROXY__NOT_FOUND__HOST` and `KSBH__PROXY__NOT_FOUND__PATH`. With [Helm](https://helm.sh/), set `app.proxy.notFound`.
 
 ## Rules
 

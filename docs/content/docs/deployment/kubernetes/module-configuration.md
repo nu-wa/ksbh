@@ -1,16 +1,17 @@
 +++
-title = "Kubernetes CRDs"
-weight = 33
-path = "/docs/deployment/crds/"
+title = "ModuleConfiguration"
+weight = 40
+path = "/docs/deployment/kubernetes/module-configuration/"
 [extra]
+icon = "modules"
 description = "The ModuleConfiguration resource"
 +++
 
-# Kubernetes CRDs
+# ModuleConfiguration
 
 The chart installs one CRD, `ModuleConfiguration` (`modules.ksbh.rs/v1`, short name `mc`). It is cluster-scoped.
 
-Helm installs this CRD but never upgrades it. After upgrading the chart, run `kubectl apply --server-side -f charts/ksbh/crds/`: an older CRD silently drops fields it does not know.
+[Helm](https://helm.sh/) installs this CRD but never upgrades it. After upgrading the chart, run `kubectl apply --server-side -f charts/ksbh/crds/`: an older CRD silently drops fields it does not know.
 
 ## Spec
 

@@ -1,14 +1,15 @@
 +++
 title = "Gateway API"
-weight = 34
-path = "/docs/deployment/gateway-api/"
+weight = 30
+path = "/docs/deployment/kubernetes/gateway-api/"
 [extra]
+icon = "network"
 description = "Serve Gateways and HTTPRoutes next to Ingresses"
 +++
 
 # Gateway API
 
-KSBH serves [Gateway API](https://gateway-api.sigs.k8s.io/) resources next to Ingresses. It turns this on by itself when the cluster serves the `gateway.networking.k8s.io/v1` CRDs, and checks again every `provider.retry_interval`. Install the standard channel CRDs:
+KSBH serves [Gateway API](https://gateway-api.sigs.k8s.io/) resources next to Ingresses. It turns this on by itself when the cluster serves the `gateway.networking.k8s.io/v1` CRDs, and checks again every [`provider.retry_interval`](/docs/configuration/reference#configuration-reference--provider). Install the standard channel CRDs:
 
 ```sh
 kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
@@ -60,7 +61,7 @@ spec:
 
 KSBH has one HTTP and one HTTPS port, so it matches listeners by protocol: `HTTP` routes serve plain HTTP, `HTTPS` routes serve HTTPS. The `port` of a listener is only used to pick it from a route's `parentRefs`. The Gateway's address is the KSBH Service.
 
-Routes on an HTTP listener answer over plain HTTP: `proxy.https_redirect: on` does not redirect them. To redirect, add a `RequestRedirect` filter with `scheme: https`. With `statusCode: 301` and nothing else set, that is KSBH's [HTTP to HTTPS redirect](/docs/configuration/https-redirect/), which also uses `proxy.https_redirect_port`. Only `enforced` redirects every Gateway route.
+Routes on an HTTP listener answer over plain HTTP: `proxy.https_redirect: on` does not redirect them. To redirect, add a `RequestRedirect` filter with `scheme: https`. With `statusCode: 301` and nothing else set, that is KSBH's [HTTP to HTTPS redirect](/docs/configuration/https-redirect/), which also uses [`proxy.https_redirect_port`](/docs/configuration/reference#configuration-reference--proxy). Only `enforced` redirects every Gateway route.
 
 - An HTTPS listener terminates TLS with Secrets in the Gateway's namespace, or in another namespace that allows it with a [ReferenceGrant](#gateway-api--referencegrant). A listener without a `hostname` serves its certificate for the names the certificate carries.
 - A listener's `ResolvedRefs` condition says `InvalidCertificateRef` for a certificate that is missing, not a TLS Secret or not valid, `RefNotPermitted` for one in another namespace without a grant, and `InvalidRouteKinds` when `allowedRoutes.kinds` names a kind other than `HTTPRoute`.
@@ -110,7 +111,7 @@ What KSBH supports in a rule:
 | Header and query parameter match | `Exact` and `RegularExpression` |
 | Method match | Yes |
 | Backends | `Service`s, in the route's namespace or, with a [ReferenceGrant](#gateway-api--referencegrant), another one. Several share the requests by `weight` (1 when left out); a Service with weight 0 gets none |
-| `ExtensionRef` filter | A `ModuleConfiguration`: the module runs on the rule's requests |
+| `ExtensionRef` filter | A [`ModuleConfiguration`](/docs/deployment/kubernetes/module-configuration): the module runs on the rule's requests |
 | `RequestRedirect` filter | Yes: scheme, hostname, port, path (`ReplaceFullPath` or `ReplacePrefixMatch`) and status `301`, `302`, `303`, `307` or `308` |
 | `RequestHeaderModifier`, `ResponseHeaderModifier` filters | Yes: `set`, `add` and `remove` |
 | `URLRewrite` filter | Yes: hostname and path |
@@ -137,7 +138,7 @@ The other responses to an allowed origin carry `Access-Control-Allow-Origin`, `A
 
 ### GRPCRoute
 
-KSBH serves `GRPCRoute`s when their CRD is installed, as it serves HTTPRoutes: the same listeners, hostnames, weights, ReferenceGrants and BackendTLSPolicies. A match on a service and method is the path `/service/method`, and a match on a service alone is the prefix `/service`. A match on a method alone, or with `type: RegularExpression`, is a regular expression over the path. The `RequestHeaderModifier`, `ResponseHeaderModifier`, `RequestMirror` and `ExtensionRef` filters work as they do on an HTTPRoute. Backends are always spoken to in HTTP/2, whatever the Service's `appProtocol` says. Plain-HTTP listeners accept HTTP/2 without TLS, which gRPC clients use.
+KSBH serves `GRPCRoute`s when their CRD is installed, as it serves HTTPRoutes: the same listeners, hostnames, weights, ReferenceGrants and BackendTLSPolicies. A match on a service and method is the path `/service/method`, and a match on a service alone is the prefix `/service`. A match on a method alone, or with `type: RegularExpression`, is a regular expression over the path. The `RequestHeaderModifier`, `ResponseHeaderModifier`, `RequestMirror` and `ExtensionRef` filters work as they do on an HTTPRoute. Backends are always spoken to in HTTP/2, whatever the Service's `appProtocol` says. Plain-HTTP listeners accept HTTP/2 without TLS, which [gRPC](https://grpc.io/) clients use.
 
 KSBH has one address for all its Gateways, so two Gateways cannot serve different routes for the same request.
 
@@ -207,11 +208,11 @@ With `subjectAltNames`, KSBH still sends `hostname` as SNI, but checks the certi
 
 A policy for one port, by `sectionName`, wins over one for the whole Service. Among equals, the oldest wins, and the others are `Conflicted`.
 
-A policy KSBH cannot follow is never replaced by plain HTTP. That covers `options`, a `wellKnownCACertificates` other than `System`, and any CA reference that is missing, of another kind, or without a valid `ca.crt`. As the Gateway API asks, one invalid reference is enough: the backendRefs to that Service answer `500`, even when other references are valid. The routes say so in their `PartiallyInvalid` condition, and the policy in its status. KSBH needs to read ConfigMaps and Secrets for this; the Helm chart grants it.
+A policy KSBH cannot follow is never replaced by plain HTTP. That covers `options`, a `wellKnownCACertificates` other than `System`, and any CA reference that is missing, of another kind, or without a valid `ca.crt`. As the Gateway API asks, one invalid reference is enough: the backendRefs to that Service answer `500`, even when other references are valid. The routes say so in their `PartiallyInvalid` condition, and the policy in its status. KSBH needs to read ConfigMaps and Secrets for this; the [Helm chart](/docs/deployment/kubernetes/helm-chart) grants it.
 
 ### With cert-manager
 
-cert-manager keeps the CA it issues from in a Secret, with a `ca.crt` key for CA issuers. A policy can name that Secret directly, if it sits in the backend's namespace:
+[cert-manager](https://cert-manager.io/) keeps the CA it issues from in a Secret, with a `ca.crt` key for CA issuers. A policy can name that Secret directly, if it sits in the backend's namespace:
 
 ```yaml
   validation:
@@ -242,7 +243,7 @@ The policies then name `{group: "", kind: ConfigMap, name: internal-ca}`.
 KSBH writes the status of the GatewayClass, Gateways, HTTPRoutes and BackendTLSPolicies it serves:
 
 - GatewayClass: `Accepted`.
-- Gateway: `Accepted` and `Programmed`, and per listener the number of attached routes and whether its references resolve. Its `addresses` are those of KSBH's own Service, named by `provider.gateway_service`: the load balancer's IPs or hostnames, or the cluster IP while there are none. The Helm chart sets `gateway_service` to the Service it creates. Tools such as external-dns read these addresses.
+- Gateway: `Accepted` and `Programmed`, and per listener the number of attached routes and whether its references resolve. Its `addresses` are those of KSBH's own Service, named by [`provider.gateway_service`](/docs/configuration/reference#configuration-reference--provider): the load balancer's IPs or hostnames, or the cluster IP while there are none. The Helm chart sets `gateway_service` to the Service it creates. Tools such as external-dns read these addresses.
 - HTTPRoute, per parent: `Accepted`, with the reason when the route cannot attach (for example `NotAllowedByListeners` or `NoMatchingListenerHostname`), and `ResolvedRefs`, with the reason a backend is missing or not allowed.
 - BackendTLSPolicy, per Gateway of KSBH that has a route to a Service the policy targets: `Accepted`, which is `False` with `Conflicted` when an older policy targets the same Services, `Invalid` when the policy asks for something KSBH does not support, or `NoValidCACertificate` when none of its CA references is valid; and `ResolvedRefs`, which is `False` with `InvalidKind` or `InvalidCACertificateRef` as soon as one CA reference is invalid. A policy no route of KSBH uses gets no status from KSBH.
 

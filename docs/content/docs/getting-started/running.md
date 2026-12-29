@@ -2,6 +2,7 @@
 title = "Running"
 weight = 40
 [extra]
+icon = "activity"
 description = "Config file, ports and logs"
 +++
 
@@ -25,7 +26,7 @@ ksbh
 
 ## Cookie key
 
-Set `sessions.cookie.key`, at least 64 bytes, to keep sessions valid across restarts and shared between instances. Without a key KSBH generates one at startup.
+Set [`sessions.cookie.key`](/docs/configuration/reference#configuration-reference--sessions), at least 64 bytes, to keep sessions valid across restarts and shared between instances. Without a key KSBH generates one at startup.
 
 ## Logs
 

@@ -2,6 +2,7 @@
 title = "Installing KSBH"
 weight = 20
 [extra]
+icon = "package"
 description = "Install with Helm, Docker or from source"
 +++
 
@@ -13,7 +14,7 @@ description = "Install with Helm, Docker or from source"
 helm install ksbh ./charts/ksbh --namespace ksbh --create-namespace
 ```
 
-See [Kubernetes deployment](/docs/deployment/kubernetes/) for the values you will want to set.
+See [Helm chart](/docs/deployment/kubernetes/helm-chart/) for the values you will want to set.
 
 ## Docker
 
@@ -37,4 +38,4 @@ The binary is `target/release/ksbh`. Modules are built separately for `wasm32-wa
 
 ## Postgres
 
-Optional. Without it, sessions and module storage live in memory and are lost on restart. KSBH creates its `ksbh_storage` table itself, so the database user needs the right to create tables. Modules with a database also need Postgres 15 or newer and a user that may create roles, see [Database](/docs/module-development/sdk-reference/#sdk-reference--database).
+Optional. Without it, sessions and module storage live in memory and are lost on restart. KSBH creates its `ksbh_storage` table itself, so the database user needs the right to create tables. Modules with a database also need [Postgres](https://www.postgresql.org/) 15 or newer and a user that may create roles, see [Database](/docs/module-development/sdk-reference/#sdk-reference--database).

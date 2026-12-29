@@ -1,8 +1,9 @@
 +++
 title = "Docker Deployment"
-weight = 31
+weight = 40
 path = "/docs/deployment/docker/"
 [extra]
+icon = "container"
 description = "Run KSBH in a container"
 +++
 

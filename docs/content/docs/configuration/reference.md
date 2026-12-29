@@ -2,14 +2,19 @@
 title = "Configuration Reference"
 weight = 20
 [extra]
+icon = "book-open"
 description = "Every setting and its default"
 +++
 
 # Configuration Reference
 
-Every key is shown with its default. You can leave out any of them, with these exceptions: `provider.ingress_class` for Kubernetes, `provider.path` for a file, and both fields of `tls.fallback` if you set it.
+Every key is shown with its default. You can leave out any of them, with these exceptions: `provider.ingress_class` for [Kubernetes](https://kubernetes.io/), `provider.path` for a file, and both fields of `tls.fallback` if you set it.
 
-The modules directory and the provider file must exist at startup. An unknown key is an error. A setting marked *secret* takes a string or `{ file: /path/to/file }`.
+The modules directory and the [provider file](/docs/configuration/providers) must exist at startup. An unknown key is an error. A setting marked *secret* takes a string or `{ file: /path/to/file }`.
+
+Each section below is one top-level key of `ksbh.yaml`.
+
+## server
 
 ```yaml
 # ksbh.yaml
@@ -20,20 +25,35 @@ server:
   tcp_options:
     fast_open_queue_size: 12
     reuse_port: false
+```
 
+## listeners
+
+```yaml
+# ksbh.yaml
 listeners:
   http: 0.0.0.0:8080
   https: 0.0.0.0:8081
   metrics: 0.0.0.0:8082      # /metrics, /healthz, /readyz
   profiling: null            # needs a build with profiling-heap
+```
 
+## provider
+
+```yaml
+# ksbh.yaml
 provider:
   type: kubernetes           # or: type: file, path: provider.yaml
   ingress_class: ksbh
   gateway_service: null      # namespace/name of KSBH's Service; Gateways report its addresses
   watch_namespace: null      # null watches all namespaces
   retry_interval: 5s
+```
 
+## storage
+
+```yaml
+# ksbh.yaml
 storage:
   postgres_url: null            # secret. null keeps everything in memory
   hot_ttl: 1h             # how long a value stays in memory; Postgres gets it within about a second
@@ -47,7 +67,12 @@ storage:
   max_connections: 10        # most Postgres connections for storage, per instance
   memory_max_entries: 100000 # entries kept in memory. With Postgres, evicted entries are read back from it
   memory_max_bytes: 268435456 # bytes of values kept in memory (256 MiB). Either limit starts eviction
+```
 
+## sessions
+
+```yaml
+# ksbh.yaml
 sessions:
   ttl_seconds: 300         # how long an idle session lives, and with it sign-ins and proof-of-work passes
   cookie:
@@ -55,7 +80,12 @@ sessions:
     secure: true
     same_site: lax           # strict, lax, none
     key: null                # secret, at least 64 bytes. null generates one at startup
+```
 
+## modules
+
+```yaml
+# ksbh.yaml
 modules:
   modules_directory: /app/modules
   callback_path: /_ksbh/modules/
@@ -73,11 +103,21 @@ modules:
     timeout: 1s              # a longer statement is stopped
     idle: 60s                # a connection nobody uses is closed
     max_connections: 10      # most connections and running statements, over all modules
+```
 
+## static_files
+
+```yaml
+# ksbh.yaml
 static_files:
   path: static
   list_directory: false
+```
 
+## proxy
+
+```yaml
+# ksbh.yaml
 proxy:
   https_redirect: on         # on, off or enforced: redirect plain HTTP to HTTPS
   https_redirect_port: null  # port clients reach HTTPS on. null uses the listener port
@@ -99,17 +139,34 @@ proxy:
   ja4: false                 # fingerprint TLS clients for modules
   asn_database: null         # path to a MaxMind ASN .mmdb, for modules
   not_found: null            # { host: example.org, path: /404 }: page served, with status 404, for unrouted requests
+```
 
+## tls
+
+```yaml
+# ksbh.yaml
 tls:
   fallback: null             # { certificate_chain: <secret>, private_key: <secret> }
   minimum_version: "1.2"     # "1.0" to "1.3". HTTP/2 needs 1.2 or newer
   http2: true
   cipher_list: null
   cipher_suites: null
+```
 
+Without `tls.fallback`, KSBH generates a self-signed certificate for clients that match no configured certificate.
+
+## observability
+
+```yaml
+# ksbh.yaml
 observability:
   pyroscope: null            # { endpoint: <url>, sample_rate: 100 }. Needs a build with profiling-pyroscope
+```
 
+## wasm
+
+```yaml
+# ksbh.yaml
 wasm:
   allowed_capabilities: []   # logging, client, storage, clock, outbound-http,
                              # secure-random, request-body, files, files-write,
@@ -132,5 +189,3 @@ wasm:
     max_idle: 8
   cache_directory: null      # compiled modules. null uses $XDG_CACHE_HOME/ksbh/modules or ~/.cache/ksbh/modules
 ```
-
-Without `tls.fallback`, KSBH generates a self-signed certificate for clients that match no configured certificate.

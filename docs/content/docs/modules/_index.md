@@ -4,11 +4,14 @@ weight = 40
 [extra]
 description = "What modules are and which ones are built in"
 icon = "modules"
+hide_list = true
 +++
 
 # Modules
 
-Modules are WebAssembly programs that run on each request. A module lets the request through or answers it. KSBH counts what each client does, and modules decide what to do about it.
+Modules are [WebAssembly](https://webassembly.org/) programs that run on each request. A module lets the request through or answers it. KSBH counts what each client does, and modules decide what to do about it.
+
+To turn a module on and set its order, see [Module configuration](./configuration).
 
 ## Built-in modules
 
@@ -26,8 +29,8 @@ Modules are WebAssembly programs that run on each request. A module lets the req
 
 Three things have to be true:
 
-1. The `.wasm` file is in `modules.modules_directory`. The release image ships all built-in modules in `/app/modules`.
-2. The instance is granted its capabilities in `capabilities`, and every one of them is also in `wasm.allowed_capabilities` in the KSBH configuration. That list is empty by default. The Helm chart sets it through `app.wasm.allowedCapabilities`.
+1. The `.wasm` file is in [`modules.modules_directory`](/docs/configuration/reference#configuration-reference--modules). The release image ships all built-in modules in `/app/modules`.
+2. The instance is granted its capabilities in `capabilities`, and every one of them is also in [`wasm.allowed_capabilities`](/docs/configuration/reference#configuration-reference--wasm) in the KSBH configuration. That list is empty by default. The [Helm chart](/docs/deployment/kubernetes/helm-chart) sets it through `app.wasm.allowedCapabilities`.
 3. The instance is `global: true`, or an Ingress selects it by name.
 
 ## Order

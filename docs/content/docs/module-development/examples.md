@@ -3,6 +3,7 @@ title = "Examples"
 weight = 40
 path = "/docs/module-development/examples/"
 [extra]
+icon = "code"
 description = "Short module samples"
 +++
 
@@ -46,7 +47,7 @@ if !first_use {
 
 ## Ask another service
 
-Needs the `outbound-http` capability. The call is bounded by `wasm.outbound_http_timeout`.
+Needs the `outbound-http` capability. The call is bounded by [`wasm.outbound_http_timeout`](/docs/configuration/reference#configuration-reference--wasm).
 
 ```rust
 let response = http::fetch(&Method::Get, "https://auth.example.com/check", &[], None)

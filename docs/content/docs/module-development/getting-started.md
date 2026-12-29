@@ -1,12 +1,13 @@
 +++
-title = "Getting Started"
+title = "Your First Module"
 weight = 10
 path = "/docs/module-development/getting-started/"
 [extra]
+icon = "rocket"
 description = "Write your first module"
 +++
 
-# Getting Started
+# Your First Module
 
 You need Rust with the `wasm32-wasip2` target:
 
@@ -76,7 +77,7 @@ ksbh_modules_sdk::export_module!(BlockCurl);
 cargo build --release --target wasm32-wasip2
 ```
 
-Copy `target/wasm32-wasip2/release/block_curl.wasm` into `modules.modules_directory`. KSBH watches the directory and loads it without a restart.
+Copy `target/wasm32-wasip2/release/block_curl.wasm` into [`modules.modules_directory`](/docs/configuration/reference#configuration-reference--modules). KSBH watches the directory and loads it without a restart.
 
 ## 4. Configure an instance
 
@@ -90,7 +91,7 @@ modules:
     capabilities: [logging]
 ```
 
-`logging` also has to be in `wasm.allowed_capabilities`.
+`logging` also has to be in [`wasm.allowed_capabilities`](/docs/configuration/reference#configuration-reference--wasm).
 
 ## Using `std`
 

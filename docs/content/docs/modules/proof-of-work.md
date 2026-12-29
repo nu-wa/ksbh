@@ -14,7 +14,9 @@ Before a client gets through, its browser has to do a small calculation. This ma
 2. The browser finds a nonce whose SHA-256 hash with the challenge starts with enough zeros and submits it.
 3. KSBH checks the solution, gives the session a pass for up to 24 hours, and redirects to the page that was asked for.
 
-The pass lives on the KSBH session, so it ends when the session does: after `sessions.ttl_seconds` (300 by default) without a request, sometimes after half of that. Raise it for passes that should last. The module answers the path `/pow` on every route it runs on, so a backend cannot use it there.
+<img class="ksbh-figure is-dark" src="/img/proof-of-work-dark.svg" width="800" height="452" alt="The browser asks for a page and gets a challenge. It finds a nonce, posts it, and KSBH gives the session a pass and redirects to the page."><img class="ksbh-figure is-light" src="/img/proof-of-work-light.svg" width="800" height="452" alt="">
+
+The pass lives on the KSBH session, so it ends when the session does: after [`sessions.ttl_seconds`](/docs/configuration/reference#configuration-reference--sessions) (300 by default) without a request, sometimes after half of that. Raise it for passes that should last. The module answers the path `/pow` on every route it runs on, so a backend cannot use it there.
 
 A challenge is valid for 5 minutes, only from the address it was issued to, and can be solved once. A pass stops working if its session is used from more than `max_addresses` addresses.
 

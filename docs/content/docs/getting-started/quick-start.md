@@ -2,6 +2,7 @@
 title = "Quick Start"
 weight = 10
 [extra]
+icon = "zap"
 description = "Get KSBH running"
 +++
 

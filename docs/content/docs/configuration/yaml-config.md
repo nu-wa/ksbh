@@ -2,6 +2,7 @@
 title = "YAML Configuration"
 weight = 40
 [extra]
+icon = "file-text"
 description = "A minimal process configuration for the file provider"
 +++
 

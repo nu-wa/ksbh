@@ -8,11 +8,31 @@
 {% set toc = section.toc %}
 {% endblock vars %}
 {% block content %}
-<h1 class="ksbh-page__title">{{ section.title }}</h1>
-<p class="ksbh-page__summary">{{ section.extra.description }}</p>
+<header class="ksbh-page__head">{% if "icon" in section.extra %}<img class="ksbh-page__icon" src="/icons/{{ section.extra.icon }}.svg" alt="" />{% endif %}<h1 class="ksbh-page__title">{{ section.title }}</h1></header>
+{% if section.path == "/docs" %}
+<div class="ksbh-index">
+    {% for group in menu %}
+    {% set group_section = get_section(path=group.path) %}
+    <section>
+        <h2><a href="{{ group_section.permalink }}"><img src="/icons/{{ group_section.extra.icon }}.svg" alt="" />{{ group_section.title }}</a></h2>
+        <p>{{ group_section.extra.description }}</p>
+        <ul>
+            {% for entry in group.pages %}
+            {% for child in group_section.pages %}
+            {% if child.path == entry.path %}
+            <li><a href="{{ child.permalink }}">{{ child.title }}</a></li>
+            {% endif %}
+            {% endfor %}
+            {% endfor %}
+        </ul>
+    </section>
+    {% endfor %}
+</div>
+{% else %}
+<article class="ksbh-prose">{{ section.content | safe }}</article>
 {% for item in menu %}
-{% if get_section(path=item.path).path == here %}
-<div class="ksbh-links">
+{% if get_section(path=item.path).path == here and "hide_list" not in section.extra %}
+<nav class="ksbh-pagelist" aria-label="In {{ section.title }}">
     {% for entry in item.pages %}
     {% for child in section.pages %}
     {% if child.path == entry.path %}
@@ -20,8 +40,8 @@
     {% endif %}
     {% endfor %}
     {% endfor %}
-</div>
+</nav>
 {% endif %}
 {% endfor %}
-<article class="ksbh-prose">{{ section.content | safe }}</article>
+{% endif %}
 {% endblock content %}

@@ -7,11 +7,12 @@
         <meta name="description" content="{% block description %}A reverse proxy and Kubernetes Ingress controller written in Rust{% endblock description %}" />
         <link rel="icon" type="image/svg+xml" href="/logo.svg" />
         <link rel="icon" type="image/x-icon" href="/logo.ico" />
-        <link rel="preload" href="/fonts/Alexandria/Alexandria-ExtraBold.woff2" as="font" type="font/woff2" crossorigin />
         <link rel="preload" href="/fonts/ReadexPro/ReadexPro-Regular.woff2" as="font" type="font/woff2" crossorigin />
         <link rel="stylesheet" href="/css/style.css" />
+        <script>document.documentElement.classList.add("js");{const t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}</script>
     </head>
     <body class="ksbh-body {% block body_class %}{% endblock body_class %}">
+        <a href="#content" class="ksbh-skip">Skip to content</a>
         <header class="ksbh-topbar">
             <nav class="ksbh-topbar__path" aria-label="Breadcrumb">
                 <a href="/" class="ksbh-wordmark">ksbh</a>
@@ -24,8 +25,12 @@
                 <a href="https://github.com/nu-wa/ksbh">GitHub</a>
                 <a href="https://codeberg.org/kekra/ksbh">Codeberg</a>
             </nav>
+            <button type="button" class="ksbh-theme" id="theme-toggle" aria-label="Switch theme"></button>
         </header>
         {% block body %}{% endblock body %}
         <script src="/js/code.js" defer></script>
+        <script src="/js/lenis.min.js" defer></script>
+        <script src="/js/motion.js" defer></script>
+        <script src="/js/theme.js" defer></script>
     </body>
 </html>

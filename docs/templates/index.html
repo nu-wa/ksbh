@@ -2,13 +2,12 @@
 {% block title %}ksbh - Reverse Proxy{% endblock title %}
 {% block body_class %}ksbh-body--home{% endblock body_class %}
 {% block body %}
-{% set modules = get_section(path="docs/modules/_index.md") %}
-<main>
+<main id="content">
     <section class="ksbh-hero">
         <canvas class="ksbh-city" aria-hidden="true"></canvas>
-        <div class="ksbh-city-text">
+        <div class="ksbh-city-text" data-parallax="-0.12" data-fade>
             <h1>KSBH</h1>
-            <p>A reverse proxy and Kubernetes Ingress controller written in Rust, with modules you can write yourself.</p>
+            <p>A Rust reverse proxy on <a href="https://github.com/cloudflare/pingora">Pingora</a> that runs your own WebAssembly modules on every request. Run it as a binary, in Docker, or as a Kubernetes Ingress and Gateway API controller.</p>
             <div>
                 <a href="/docs/getting-started/quick-start" class="ksbh-button ksbh-button--primary">Get started</a>
                 <a href="/docs" class="ksbh-button">Read the docs</a>
@@ -17,36 +16,30 @@
     </section>
 
     <div class="ksbh-home">
-        <section>
-            <h2>Modules decide what gets through</h2>
-            <p class="ksbh-home__lead">They are WebAssembly programs that run on each request. Turn one on for every request or only for some routes. These come with KSBH, and you can add your own.</p>
-            <div class="ksbh-links">
-                {% for module in modules.pages %}
-                {% if module.path != "/docs/modules/configuration" %}
-                <a href="{{ module.permalink }}"><img src="/icons/{{ module.extra.icon }}.svg" alt="" /><b>{{ module.title }}</b><span>{{ module.extra.description }}</span></a>
-                {% endif %}
-                {% endfor %}
-            </div>
-            <a class="ksbh-home__more" href="/docs/module-development">Write your own module</a>
+        <section class="ksbh-home__flow">
+            <h2>What happens to a request</h2>
+            <img class="ksbh-figure is-dark" src="/img/request-flow-dark.svg" width="800" height="432" alt="A request goes from the client into KSBH, which finds the route, runs the global modules and then the route modules, and passes it to your app. A module can answer the client itself." /><img class="ksbh-figure is-light" src="/img/request-flow-light.svg" width="800" height="432" alt="" />
+            <ol class="ksbh-steps"><li><img src="/icons/globe.svg" alt="" /><b>Client</b>A client sends a request.</li><li><img src="/icons/route.svg" alt="" /><b>Route</b>KSBH finds the route from the host and path.</li><li><img src="/icons/modules.svg" alt="" /><b>Global modules</b>Modules set for every request go first.</li><li><img src="/icons/modules.svg" alt="" /><b>Route modules</b>Then the ones this route chose. A module can answer here.</li><li><img src="/icons/server.svg" alt="" /><b>Your app</b>If no module answered, the request reaches your app.</li></ol>
+            <a class="ksbh-home__more" href="/docs/getting-started/how-it-works">How a request is handled</a>
         </section>
 
         <section class="ksbh-home__two">
             <div>
-                <h2>Configure it with a file or Kubernetes</h2>
-                <p class="ksbh-home__lead">A YAML file and Kubernetes resources give the same routes and modules. This one asks browsers to solve a puzzle before they reach an app.</p>
-                <a class="ksbh-home__more" href="/docs/configuration">Read the configuration guide</a>
+                <h2>A module is a small Rust function</h2>
+                <p class="ksbh-home__lead">Modules are <a href="https://webassembly.org/">WebAssembly</a> programs that see each request before your app does. They can let it through or answer it. This one blocks a client after ten bad tokens.</p>
+                <p class="ksbh-home__lead">KSBH ships <a href="/docs/modules/proof-of-work">proof of work</a>, <a href="/docs/modules/rate-limit">rate limiting</a>, an <a href="/docs/modules/ip-filter">IP filter</a>, a <a href="/docs/modules/ban-list">ban list</a>, a <a href="/docs/modules/scanner">scanner blocker</a>, <a href="/docs/modules/oidc">OIDC sign-in</a> and <a href="/docs/modules/robots-txt">robots.txt</a>.</p>
+                <a class="ksbh-home__more" href="/docs/module-development">Write your own module</a>
             </div>
-            {{ get_section(path="_index.md").content | safe }}
+<div>{% set blocks = get_section(path="_index.md").content | split(pat='<div class="code-block"') %}<div class="code-block"{{ blocks[1] | safe }}</div>
         </section>
 
-        <section>
-            <h2>What happens to a request</h2>
-            <ol class="ksbh-home__steps">
-                <li><b>Route</b>KSBH finds the route from the host and path.</li>
-                <li><b>Global modules</b>Modules set for every request run first.</li>
-                <li><b>Route modules</b>Then the ones chosen for this route.</li>
-                <li><b>Your app</b>If no module answered, the request goes to your app.</li>
-            </ol>
+        <section class="ksbh-home__two">
+            <div>
+                <h2>The same route, from a file or from Kubernetes</h2>
+                <p class="ksbh-home__lead">Both put the <a href="/docs/modules/proof-of-work">proof of work</a> module in front of one app. Use a <a href="/docs/configuration/providers">provider file</a> on a single machine. In a cluster, KSBH reads <a href="/docs/deployment/kubernetes/ingress">Ingress</a> and <a href="/docs/deployment/kubernetes/gateway-api">Gateway API</a> resources.</p>
+                <a class="ksbh-home__more" href="/docs/configuration">Read the configuration guide</a>
+            </div>
+            <div><div class="code-block"{{ blocks[2] | safe }}<div class="code-block"{{ blocks[3] | safe }}</div>
         </section>
 
         <footer class="ksbh-footer">

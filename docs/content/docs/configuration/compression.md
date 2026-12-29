@@ -2,6 +2,7 @@
 title = "Compression"
 weight = 31
 [extra]
+icon = "zap"
 description = "How KSBH compresses responses, and how to turn that on or off for one route"
 +++
 
@@ -35,14 +36,14 @@ proxy:
 | `off` | No route is compressed. A route can opt in. |
 | `enforced` | Every route is compressed, and none can opt out. |
 
-The environment variables are `KSBH__PROXY__COMPRESSION` and `KSBH__PROXY__COMPRESSION_LEVEL`. Requests that match no route follow `compression`.
+The [environment variables](/docs/configuration/env-variables) are `KSBH__PROXY__COMPRESSION` and `KSBH__PROXY__COMPRESSION_LEVEL`. Requests that match no route follow `compression`.
 
 ## Per route
 
 You switch it per route with the module lists, using the name `compression`. No module can have that name.
 
 - File provider: `modules: [compression]` turns it on for an ingress, `excluded_modules: [compression]` turns it off.
-- Kubernetes: `ksbh.rs/modules: "compression"` or `ksbh.rs/excluded-modules: "compression"` on an Ingress.
+- [Kubernetes](https://kubernetes.io/): `ksbh.rs/modules: "compression"` or `ksbh.rs/excluded-modules: "compression"` on an Ingress.
 
 If a route both enables and excludes it, it is compressed.
 

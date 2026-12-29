@@ -3,6 +3,7 @@ title = "SDK Reference"
 weight = 20
 path = "/docs/module-development/sdk-reference/"
 [extra]
+icon = "book-open"
 description = "What a module can call"
 +++
 
@@ -32,7 +33,7 @@ pub trait Module {
 | `query_parameters` | `Vec<QueryParameter>` |
 | `headers` | `Vec<Header>` |
 | `cookies` | `Vec<RequestCookie>` |
-| `client_ip` | `String`, already resolved through `proxy.trusted_proxies` |
+| `client_ip` | `String`, already resolved through [`proxy.trusted_proxies`](/docs/configuration/reference#configuration-reference--proxy) |
 | `body` | `Option<Vec<u8>>`, present only with the `request-body` capability |
 
 Copying `headers`, `cookies` and `query_parameters` into the module costs time on every call. List the ones you read in `module_metadata!`, and the others stay empty:
@@ -77,9 +78,9 @@ Declare what you use in `module_metadata!`. KSBH also inspects the component's i
 | `secure-random` | Cryptographic randomness from WASI |
 | `files` | `files::read`, `files::names`, `data::match_ip` and `data::get`, on files in the folder the operator keeps for the module |
 | `files-write` | `files_write::write` and `files_write::delete`. The operator has to allow it, see [Writing](#sdk-reference--writing) |
-| `database` | `database::query`, read-only statements on the module's Postgres schema |
+| `database` | `database::query`, read-only statements on the module's [Postgres](https://www.postgresql.org/) schema |
 | `database-write` | `database_write::execute`. The operator has to allow it, see [Database](#sdk-reference--database) |
-| `request-body` | `request.body`, up to `wasm.max_request_body_size` |
+| `request-body` | `request.body`, up to [`wasm.max_request_body_size`](/docs/configuration/reference#configuration-reference--wasm) |
 
 ## Storage
 
@@ -89,7 +90,7 @@ Declare what you use in `module_metadata!`. KSBH also inspects the component's i
 
 ## Files
 
-With the `files` capability a module reads files from `<modules.data_directory>/<module name>/`, a folder KSBH creates and the operator fills. A module never gets a path, only names: plain names of letters, digits, `.`, `_` and `-`, not starting with a dot. Symlinks are refused, and so is a file over `modules.files.max_file_bytes`.
+With the `files` capability a module reads files from `<modules.data_directory>/<module name>/`, a folder KSBH creates and the operator fills. A module never gets a path, only names: plain names of letters, digits, `.`, `_` and `-`, not starting with a dot. Symlinks are refused, and so is a file over [`modules.files.max_file_bytes`](/docs/configuration/reference#configuration-reference--modules).
 
 - `files::read(name)` returns the bytes, `files::names()` lists the files.
 - `data::match_ip(file, address)` finds the longest network of a list of networks that holds `address` and returns its label, an empty string when the line has none. `data::get(file, key)` looks a key up in a file of `key value` lines.
@@ -98,7 +99,7 @@ KSBH keeps a file in memory while it is in use and checks it for changes every f
 
 ## Writing
 
-`files-write` lets a module replace and delete plain files in its own folder. `files_write::write(name, bytes)` replaces a file in one step, so a reader never sees half of it, and `files_write::delete(name)` removes one. The names follow the rules above. A file over `modules.files.max_file_bytes` is `too-large`, and a folder that would pass `modules.files.max_folder_bytes` answers `full`. Operators can read and change the same files.
+`files-write` lets a module replace and delete plain files in its own folder. `files_write::write(name, bytes)` replaces a file in one step, so a reader never sees half of it, and `files_write::delete(name)` removes one. The names follow the rules above. A file over `modules.files.max_file_bytes` is `too-large`, and a folder that would pass [`modules.files.max_folder_bytes`](/docs/configuration/reference#configuration-reference--modules) answers `full`. Operators can read and change the same files.
 
 ## Database
 
@@ -107,13 +108,13 @@ With `database` a module gets a Postgres schema of its own, which KSBH creates t
 - `database::query(sql, params)` runs a statement that changes nothing and returns its rows. `database_write::execute(sql, params)` runs a statement that returns no rows and returns the number of rows it changed. `params` fill the `$1`, `$2` placeholders.
 - A value is `null`, `integer`, `real`, `text` or `blob`. Booleans come back as integers. Cast other columns, such as timestamps, `numeric` or `uuid`, to `text`.
 - One statement per call, in a transaction of its own. What the module's role may not do is refused with `denied`, and so is a change made through `query`.
-- A statement is stopped after `modules.database.timeout`. A query answers at most `modules.database.max_rows` rows and `max_result_bytes` bytes, or `too-large`. A statement that grows the schema past `max_bytes` is undone and answers `full`.
+- A statement is stopped after [`modules.database.timeout`](/docs/configuration/reference#configuration-reference--modules). A query answers at most [`modules.database.max_rows`](/docs/configuration/reference#configuration-reference--modules) rows and `max_result_bytes` bytes, or `too-large`. A statement that grows the schema past `max_bytes` is undone and answers `full`.
 
 Create tables with `CREATE TABLE IF NOT EXISTS` before you use them. A database belongs to a module name, and every KSBH instance on the same Postgres sees it.
 
 ### What the operator sets up
 
-A module with `database` needs `storage.postgres_url`, or it is not loaded and its failure policy applies. It needs Postgres 15 or newer. KSBH's account creates the roles, so give it `CREATEROLE` and a database of its own:
+A module with `database` needs [`storage.postgres_url`](/docs/configuration/reference#configuration-reference--storage), or it is not loaded and its failure policy applies. It needs Postgres 15 or newer. KSBH's account creates the roles, so give it `CREATEROLE` and a database of its own:
 
 ```sql
 CREATE ROLE ksbh LOGIN PASSWORD '...' CREATEROLE;
@@ -124,7 +125,7 @@ The passwords of the module roles are in the `ksbh_module_roles` table, which mo
 
 The size limit counts tables, indexes and sequences. It does not count Postgres large objects, which a module can create, so only run modules you trust with `database-write`.
 
-The write capabilities are not allowed by default. Add `files-write` and `database-write` to `wasm.allowed_capabilities` to use them, and KSBH warns at startup when you do.
+The write capabilities are not allowed by default. Add `files-write` and `database-write` to [`wasm.allowed_capabilities`](/docs/configuration/reference#configuration-reference--wasm) to use them, and KSBH warns at startup when you do.
 
 ## Client counters
 
@@ -142,8 +143,8 @@ Scopes are `Session`, `Address` and `Network`. `get` returns `None` when the cli
 
 For events only your module can see, `client::add(scope, "failed-login", 1.0)` and `client::signal(scope, "failed-login")` keep a named counter with a 10 minute half-life.
 
-`client::fingerprints()` returns the JA4 TLS fingerprint and the ASN, when the operator enabled `proxy.ja4` or `proxy.asn_database`. Both are `None` otherwise.
+`client::fingerprints()` returns the [JA4](https://github.com/FoxIO-LLC/ja4) TLS fingerprint and the ASN, when the operator enabled [`proxy.ja4`](/docs/configuration/reference#configuration-reference--proxy) or [`proxy.asn_database`](/docs/configuration/reference#configuration-reference--proxy). Both are `None` otherwise.
 
 ## State between calls
 
-KSBH reuses a module instance for many requests by default (`wasm.reuse`). Do not assume globals start fresh, and do not keep per-request data in them.
+KSBH reuses a module instance for many requests by default ([`wasm.reuse`](/docs/configuration/reference#configuration-reference--wasm)). Do not assume globals start fresh, and do not keep per-request data in them.

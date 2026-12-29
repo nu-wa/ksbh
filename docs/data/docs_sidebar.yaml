@@ -3,6 +3,7 @@
     - path: /docs/getting-started/quick-start
     - path: /docs/getting-started/installation
     - path: /docs/getting-started/running
+    - path: /docs/getting-started/how-it-works
 - path: docs/configuration/_index.md
   pages:
     - path: /docs/configuration/yaml-config
@@ -11,6 +12,7 @@
     - path: /docs/configuration/reference
     - path: /docs/configuration/https-redirect
     - path: /docs/configuration/compression
+    - path: /docs/configuration/not-found
 - path: docs/modules/_index.md
   pages:
     - path: /docs/modules/configuration
@@ -23,10 +25,16 @@
     - path: /docs/modules/robots-txt
 - path: docs/deployment/_index.md
   pages:
+    - path: /docs/deployment/binary
     - path: /docs/deployment/docker
-    - path: /docs/deployment/kubernetes
-    - path: /docs/deployment/crds
     - path: /docs/deployment/production
+- path: docs/deployment/kubernetes/_index.md
+  nested: true
+  pages:
+    - path: /docs/deployment/kubernetes/helm-chart
+    - path: /docs/deployment/kubernetes/ingress
+    - path: /docs/deployment/kubernetes/gateway-api
+    - path: /docs/deployment/kubernetes/module-configuration
 - path: docs/module-development/_index.md
   pages:
     - path: /docs/module-development/getting-started

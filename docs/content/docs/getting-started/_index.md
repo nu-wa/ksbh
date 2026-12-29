@@ -10,15 +10,9 @@ icon = "rocket"
 
 ## Prerequisites
 
-- **Postgres**: Optional. It keeps sessions and module storage across restarts and replicas, and the `database` capability needs it.
+- **[Postgres](https://www.postgresql.org/)**: Optional. It keeps sessions and module storage across restarts and replicas, and the `database` capability needs it.
 - **Rust toolchain with edition 2024 support**: Required if building from source
 - **libssl-dev**, **pkg-config**, **build-essential**, **cmake**: System libraries for building
-
-## Installation
-
-- [Installation](/docs/getting-started/installation/): Helm, Docker or from source
-- [Quick Start](/docs/getting-started/quick-start/): get it running
-- [Running](/docs/getting-started/running/): config file, ports and logs
 
 ## Quick Reference
 
@@ -34,4 +28,4 @@ icon = "rocket"
 |------|---------|
 | `8080` | HTTP |
 | `8081` | HTTPS |
-| `8082` | `/metrics`, `/healthz`, `/readyz` (`8084` with the Helm chart) |
+| `8082` | `/metrics`, `/healthz`, `/readyz` (`8084` with the [Helm chart](/docs/deployment/kubernetes/helm-chart)) |

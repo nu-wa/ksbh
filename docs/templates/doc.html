@@ -9,13 +9,13 @@
     <nav class="ksbh-menu" aria-label="Docs">
         {% for item in menu %}
         {% set doc_section = get_section(path=item.path) %}
-        <a href="{{ doc_section.permalink }}" class="ksbh-menu__section {% if doc_section.path == here %}is-open{% endif %}"{% if doc_section.path == current %} aria-current="page"{% endif %}><img src="/icons/{{ doc_section.extra.icon }}.svg" alt="" />{{ doc_section.title }}</a>
+        <a href="{{ doc_section.permalink }}" class="ksbh-menu__section {% if item.nested %}is-nested {% endif %}{% if doc_section.path == here %}is-open{% endif %}"{% if doc_section.path == current %} aria-current="page"{% endif %}><img src="/icons/{{ doc_section.extra.icon }}.svg" alt="" />{{ doc_section.title }}</a>
         {% if doc_section.path == here %}
-        <ul class="ksbh-menu__pages">
+        <ul class="ksbh-menu__pages{% if item.nested %} is-nested{% endif %}">
             {% for entry in item.pages %}
             {% for child in doc_section.pages %}
             {% if child.path == entry.path %}
-            <li><a href="{{ child.permalink }}"{% if child.path == current %} aria-current="page"{% endif %}>{{ child.title }}</a></li>
+            <li><a href="{{ child.permalink }}"{% if child.path == current %} aria-current="page"{% endif %}>{% if "icon" in child.extra %}<img src="/icons/{{ child.extra.icon }}.svg" alt="" />{% endif %}{{ child.title }}</a></li>
             {% endif %}
             {% endfor %}
             {% endfor %}
@@ -24,7 +24,7 @@
         {% endfor %}
     </nav>
 
-    <main class="ksbh-page">
+    <main class="ksbh-page" id="content">
         {% block content %}{% endblock content %}
         <footer class="ksbh-footer">
             <p>AI was used to build KSBH, including these docs.</p>
@@ -32,6 +32,7 @@
         </footer>
     </main>
 
+    {% if toc %}
     <nav class="ksbh-toc" aria-label="On this page">
         {% for item in toc %}
         {% if item.children %}
@@ -44,6 +45,7 @@
         {% endif %}
         {% endfor %}
     </nav>
+    {% endif %}
 </div>
 <script src="/js/toc.js" defer></script>
 {% endblock body %}

@@ -2,12 +2,13 @@
 title = "Configuration Providers"
 weight = 50
 [extra]
+icon = "layers"
 description = "Where routes, certificates and modules come from"
 +++
 
 # Configuration Providers
 
-A provider gives KSBH its routes, certificates and modules. Pick one with `provider.type`.
+A provider gives KSBH its routes, certificates and modules. Pick one with [`provider.type`](/docs/configuration/reference#configuration-reference--provider).
 
 ## File
 
@@ -74,7 +75,7 @@ target:
       verify-certificate: true
 ```
 
-A service target speaks HTTP/1.1 to the backend. For gRPC or another HTTP/2 backend, set `protocol`:
+A service target speaks HTTP/1.1 to the backend. For [gRPC](https://grpc.io/) or another HTTP/2 backend, set `protocol`:
 
 ```yaml
 target:
@@ -108,7 +109,7 @@ KSBH watches:
 - `Ingress` resources with the configured class, for routes
 - `Service` resources, to resolve backends
 - TLS `Secret` resources named by those Ingresses, for certificates
-- `ModuleConfiguration` resources, for module instances, plus the Secrets they reference
-- When the Gateway API CRDs are installed: `Gateway` resources of the configured class, the `HTTPRoute` resources attached to them, `ReferenceGrant` and `BackendTLSPolicy` resources, and the ConfigMaps and Secrets holding those policies' CAs
+- [`ModuleConfiguration`](/docs/deployment/kubernetes/module-configuration) resources, for module instances, plus the Secrets they reference
+- When the [Gateway API](/docs/deployment/kubernetes/gateway-api) CRDs are installed: `Gateway` resources of the configured class, the `HTTPRoute` resources attached to them, `ReferenceGrant` and `BackendTLSPolicy` resources, and the ConfigMaps and Secrets holding those policies' CAs
 
-See [Kubernetes deployment](/docs/deployment/kubernetes/) for annotations, [Gateway API](/docs/deployment/gateway-api/) for Gateways and HTTPRoutes, and [CRDs](/docs/deployment/crds/) for the module resource.
+See [Ingress](/docs/deployment/kubernetes/ingress/) for annotations, [Gateway API](/docs/deployment/kubernetes/gateway-api/) for Gateways and HTTPRoutes, and [ModuleConfiguration](/docs/deployment/kubernetes/module-configuration/) for the module resource.

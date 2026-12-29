@@ -19,14 +19,14 @@ A module with `outbound-http` can only use `https`. It does not follow redirects
 
 ## Fields
 
-| Field | File provider | `ModuleConfiguration` | Meaning |
+| Field | File provider | [`ModuleConfiguration`](/docs/deployment/kubernetes/module-configuration) | Meaning |
 |---|---|---|---|
 | Name | `name` | `metadata.name` | What Ingresses refer to |
 | Type | `type` | `spec.type` | Must match the module's type exactly |
 | Weight | `weight` | `spec.weight` | Order within the global or route group |
 | Global | `global` | `spec.global` | Run on every request. Default `false` |
 | Enforced | `enforced` | `spec.enforced` | Run on every request, and Ingresses cannot exclude it. Default `false` |
-| Capabilities | `capabilities` | `spec.capabilities` | What the instance may do. Must also be in `wasm.allowed_capabilities` |
+| Capabilities | `capabilities` | `spec.capabilities` | What the instance may do. Must also be in [`wasm.allowed_capabilities`](/docs/configuration/reference#configuration-reference--wasm) |
 | Settings | `config` | `spec.config` | Module-specific keys |
 | Secret settings | `file` or `environment` values | `spec.secretRef` | See below |
 | Failure policy | `failure_policy` | not available | `fail-closed` or `fail-open` for this instance |
@@ -50,11 +50,11 @@ In a `ModuleConfiguration`, `spec.config` is a map of strings, and `spec.secretR
 ## Selecting modules
 
 - File provider: `modules: [a, b]` and `excluded_modules: [c]` on an ingress.
-- Kubernetes: the annotations `ksbh.rs/modules: "a,b"` and `ksbh.rs/excluded-modules: "c"` on an Ingress.
+- [Kubernetes](https://kubernetes.io/): the annotations `ksbh.rs/modules: "a,b"` and `ksbh.rs/excluded-modules: "c"` on an Ingress.
 
 Excluding applies to global modules. A module that is both selected and excluded runs. The name `https-redirect` is not a module but the built-in [HTTP to HTTPS redirect](/docs/configuration/https-redirect/), and the same lists switch it for a route. The name `compression` is the same kind of built-in, for [response compression](/docs/configuration/compression/).
 
-Anyone who can create an Ingress can exclude a global module on it. If other people deploy to your cluster, set `enforced: true` on the modules they must not be able to turn off, such as authentication or rate limiting.
+Anyone who can create an Ingress can exclude a global module on it. If other people deploy to your cluster, set `enforced: true` on the modules they must not be able to turn off, such as authentication or [rate limiting](/docs/modules/rate-limit).
 
 ## Order
 
@@ -71,4 +71,4 @@ A `ModuleConfiguration` is cluster-scoped. `spec.namespaceSelector` is matched a
 
 If a module's settings are invalid, KSBH logs it and keeps the last valid ones. If a module fails while handling a request, the failure policy decides: `fail-closed` (the default) refuses the request and `fail-open` lets it through.
 
-The same goes for a module that is not loaded: `fail-closed` routes answer `503`, `fail-open` routes work without it. A route that names a module that does not exist follows `wasm.failure_policy`, so by default it answers `503`.
+The same goes for a module that is not loaded: `fail-closed` routes answer `503`, `fail-open` routes work without it. A route that names a module that does not exist follows [`wasm.failure_policy`](/docs/configuration/reference#configuration-reference--wasm), so by default it answers `503`.
