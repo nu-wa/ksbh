@@ -5,6 +5,7 @@ use xshell::cmd;
 use super::{APPS, cluster::Cluster};
 
 mod backend_tls;
+mod exclusions;
 mod filters;
 mod listeners;
 mod matching;
@@ -133,6 +134,7 @@ pub fn gateway_api(cluster: &Cluster, dir: &::std::path::Path) -> anyhow::Result
     println!("  ok  an HTTPRoute on a Gateway of another class is ignored");
 
     filters::run(cluster)?;
+    exclusions::run(cluster)?;
 
     cluster.apply(&format!(
         r#"apiVersion: gateway.networking.k8s.io/v1

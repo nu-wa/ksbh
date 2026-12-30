@@ -291,4 +291,36 @@ mod tests {
             1
         );
     }
+
+    #[test]
+    fn an_enforced_module_runs_even_when_a_route_excludes_it() {
+        let mut state = RuntimeStateInner::default();
+        for (name, enforced) in [("open", false), ("locked", true)] {
+            state.module_definitions.insert(
+                name.to_string(),
+                ModuleDefinition {
+                    name: name.to_string(),
+                    mod_type: name.to_string(),
+                    weight: 0,
+                    global: true,
+                    enforced,
+                    configuration: Vec::new(),
+                    capabilities: Vec::new(),
+                    failure_policy: None,
+                },
+            );
+        }
+        let selection = ModuleSelection {
+            enabled: Vec::new(),
+            disabled: vec!["open".to_string(), "locked".to_string()],
+        };
+        let chain = state.resolve_module_chain(&selection);
+        let names: Vec<_> = chain
+            .as_slice()
+            .iter()
+            .map(|module| module.name.as_str())
+            .collect();
+
+        assert_eq!(names, vec!["locked"]);
+    }
 }

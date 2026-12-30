@@ -16,6 +16,7 @@ use ksbh_core::{
     },
 };
 
+use super::exclusions;
 use crate::provider::shared::{self, normalize_host};
 
 mod backend_tls;
@@ -117,7 +118,9 @@ pub(super) fn hosts(
 /// per namespace, the Services the route may use: one missing from it answers
 /// 500, as the Gateway API asks for an invalid backendRef. `backend_tls`
 /// holds, per namespace, the BackendTLSPolicies; a backendRef whose policy
-/// KSBH cannot follow answers 500.
+/// KSBH cannot follow answers 500. The names in the route's
+/// `ksbh.rs/excluded-modules` annotation are excluded from every rule, as on
+/// an Ingress; a value that cannot be read excludes nothing.
 pub(super) fn routes(
     route: &HttpRoute,
     namespace: &str,
@@ -126,6 +129,12 @@ pub(super) fn routes(
     backend_tls: &BTreeMap<String, BackendTls>,
 ) -> (Vec<RouteDefinition>, Vec<String>) {
     let grpc = super::grpc::route_kind(route) == "GRPCRoute";
+    let mut disabled = vec![constants::KSBH_HTTPS_REDIRECT.to_string()];
+    for name in exclusions::excluded_modules(route).unwrap_or_default() {
+        if !disabled.contains(&name) {
+            disabled.push(name);
+        }
+    }
     let no_services = BTreeMap::new();
     let no_tls = BackendTls::default();
     let mut routes = Vec::new();
@@ -165,7 +174,7 @@ pub(super) fn routes(
         // enforced.
         let modules = ModuleSelection {
             enabled,
-            disabled: vec![constants::KSBH_HTTPS_REDIRECT.to_string()],
+            disabled: disabled.clone(),
         };
 
         // Services without backendRef filters. A rule without backendRefs

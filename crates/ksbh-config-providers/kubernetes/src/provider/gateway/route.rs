@@ -11,6 +11,7 @@ use gateway_api::{
 use k8s_openapi::api::core::v1::{Namespace, Service};
 use ksbh_core::{
     constants,
+    modules::ModuleConfiguration,
     routing::RouteScheme,
     runtime::{SourceDefinition, SourceId},
 };
@@ -21,7 +22,7 @@ use kube::{
 };
 
 use super::{
-    Context, attach,
+    Context, attach, exclusions,
     grpc::{self, RouteObject},
     policy,
     reconcile::class_handled,
@@ -264,6 +265,18 @@ pub(super) async fn reconcile<K: RouteObject>(
         break;
     }
 
+    // The ModuleConfigurations are read only for a route that excludes modules.
+    let modules: BTreeMap<String, bool> = if exclusions::excluded_modules(route) != Ok(Vec::new()) {
+        let api: Api<ModuleConfiguration> = Api::all(ctx.client.clone());
+        let found = api.list(&ListParams::default()).await?.items;
+        found
+            .into_iter()
+            .filter_map(|module| Some((module.metadata.name?, module.spec.enforced)))
+            .collect()
+    } else {
+        BTreeMap::new()
+    };
+
     let generation = route.metadata.generation;
     let previous_parents = route
         .status
@@ -329,6 +342,8 @@ pub(super) async fn reconcile<K: RouteObject>(
                 previous,
             ),
         ];
+
+        conditions.extend(exclusions::condition(route, &modules, generation, previous));
 
         if !skipped.is_empty() {
             conditions.push(status::condition(

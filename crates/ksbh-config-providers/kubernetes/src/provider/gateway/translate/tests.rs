@@ -10,6 +10,7 @@ use gateway_api::httproutes::{
 use super::*;
 
 mod backends;
+mod exclusions;
 
 fn exact(host: &str) -> HostMatch {
     HostMatch::Exact(host.to_string())

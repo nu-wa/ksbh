@@ -1,6 +1,7 @@
 mod attach;
 mod certificates;
 mod controller;
+mod exclusions;
 mod grpc;
 mod listeners;
 mod policy;
