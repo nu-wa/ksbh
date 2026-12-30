@@ -111,6 +111,7 @@ What KSBH supports in a rule:
 | Header and query parameter match | `Exact` and `RegularExpression` |
 | Method match | Yes |
 | Backends | `Service`s, in the route's namespace or, with a [ReferenceGrant](#gateway-api--referencegrant), another one. Several share the requests by `weight` (1 when left out); a Service with weight 0 gets none |
+| Static files | A backendRef `{group: ksbh.rs, kind: Static, name: default}`: see [Static files](#gateway-api--httproute--static-files) |
 | `ExtensionRef` filter | A [`ModuleConfiguration`](/docs/deployment/kubernetes/module-configuration): the module runs on the rule's requests |
 | Skipping global modules | The annotation `ksbh.rs/excluded-modules` on the route: see [Skipping global modules](#gateway-api--httproute--skipping-global-modules). It applies to the whole route, not to one rule |
 | `RequestRedirect` filter | Yes: scheme, hostname, port, path (`ReplaceFullPath` or `ReplacePrefixMatch`) and status `301`, `302`, `303`, `307` or `308` |
@@ -154,6 +155,28 @@ Each request picks one Service at random, in proportion to the weights. A retry 
 - `ResponseHeaderModifier` changes responses from the backend, not KSBH's own error pages or redirects.
 - `URLRewrite` changes what the backend receives. Modules still see the original request, and `X-Forwarded-Host` keeps the original host.
 - `RequestMirror` sends a copy of the request, as the backend gets it, to another Service. Nobody waits for the copy and its answer is dropped, so a slow or failing mirror never changes what the client gets. KSBH copies a request once, not on every retry. It skips a copy when 256 are already on their way, when the request has a body that KSBH did not buffer, or when the mirror Service is missing. Copies go over plain HTTP, with a 5 second timeout; a BackendTLSPolicy does not apply to them. A mirror really gets the requests, writes included, so point it at a backend where that is safe.
+
+### Static files
+
+A rule can serve [static files](/docs/configuration/reference#configuration-reference--static-files) instead of a Service, as an Ingress does with its `Static` resource backend:
+
+```yaml
+# docs.yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: docs
+  namespace: ksbh
+spec:
+  parentRefs:
+    - name: web
+  hostnames: [docs.example.com]
+  rules:
+    - backendRefs:
+        - { group: ksbh.rs, kind: Static, name: default }
+```
+
+KSBH serves the files in the folder of the request's host inside `static_files.path`, here `docs.example.com`. The backendRef must be the only one of its rule, and its name must be `default`; a `port` and a `weight` are ignored. Filters on the backendRef are not supported. Anything else keeps the rule's matches and answers `500`, and the route's `ResolvedRefs` condition says `InvalidKind`. The rule's own filters, such as a redirect, a header modifier or a module, work as they do for a Service.
 
 ### Skipping global modules
 
