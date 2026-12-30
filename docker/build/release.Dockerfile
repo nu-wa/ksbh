@@ -70,6 +70,8 @@ ENV RUSTC_WRAPPER=sccache \
 # Published images use `release`. CI tests with `fast`, which has no LTO and builds in much less time.
 # sccache cannot cache incremental builds, and `fast` turns them on.
 ARG PROFILE=release
+# Cargo features of the ksbh binary, separated by commas. The `dev` betas set `profiling-pyroscope`.
+ARG FEATURES=
 ENV CARGO_INCREMENTAL=0
 
 # Cook the dependency graph first. This layer is reused until the recipe changes.
@@ -77,7 +79,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/build/target,id=ksbh-target,sharing=locked \
     --mount=type=cache,target=/root/.cache/sccache,id=ksbh-sccache,sharing=locked \
-    cargo chef cook --profile ${PROFILE} --recipe-path /build/recipe.json -p ksbh
+    cargo chef cook --profile ${PROFILE} ${FEATURES:+--features ${FEATURES}} --recipe-path /build/recipe.json -p ksbh
 
 # The real sources come after cook: cook writes placeholder sources for the workspace members.
 COPY ./Cargo.toml ./Cargo.lock /build/
@@ -89,7 +91,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/target,id=ksbh-target,sharing=locked \
     --mount=type=cache,target=/root/.cache/sccache,id=ksbh-sccache,sharing=locked \
     set -eux; \
-    cargo build --profile ${PROFILE} -p ksbh; \
+    cargo build --profile ${PROFILE} ${FEATURES:+--features ${FEATURES}} -p ksbh; \
     cargo build --release --target wasm32-wasip2 -p ban-list -p ip-filter -p oidc -p proof-of-work -p rate-limit -p robots-txt -p scanner; \
     mkdir -p /build/artifacts/modules; \
     cp /build/target/${PROFILE}/ksbh /build/artifacts/ksbh; \

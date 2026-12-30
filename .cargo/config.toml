@@ -11,6 +11,14 @@ strip = "symbols"
 codegen-units = 1
 panic = "abort"
 
+# The build of the `dev` betas: the same optimizations as `release` (unlike `profiling` below, which
+# turns off LTO and keeps assertions), so the numbers stay true, but with symbols kept and line
+# tables added, so a CPU profile names the functions it shows.
+[profile.beta]
+inherits = "release"
+strip = "none"
+debug = "line-tables-only"
+
 # For local e2e tests and drills: without LTO a rebuild takes seconds instead of minutes. CI,
 # benchmarks and published images use `release`.
 [profile.fast]

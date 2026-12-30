@@ -52,6 +52,12 @@ pub fn run() -> anyhow::Result<()> {
 
     #[cfg(feature = "profiling-pyroscope")]
     let _agent = profiling::create_pyroscope_agent(&config);
+    #[cfg(not(feature = "profiling-pyroscope"))]
+    if config.observability.pyroscope.is_some() {
+        tracing::warn!(
+            "observability.pyroscope is set, but this build has no profiling-pyroscope feature: no profiles are sent"
+        );
+    }
 
     let _ = &*ksbh_core::metrics::prom::HTTP_REQUESTS_TOTAL;
     let _ = &*ksbh_core::metrics::prom::HTTP_RESPONSE_TIME_SECONDS;

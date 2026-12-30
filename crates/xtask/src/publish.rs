@@ -88,20 +88,37 @@ pub fn run(dry_run: bool) -> anyhow::Result<()> {
         Ok(repository) if !repository.is_empty() => repository,
         _ => format!("{}/ksbh", shell.var("DOCKERHUB_USERNAME")?),
     };
+    // The beta of `dev` is the same code as the release, but with symbols and the profile pusher, so
+    // that a CPU profile names its functions. A release is built without them.
+    let beta_build: &[&str] = &[
+        "--build-arg",
+        "PROFILE=beta",
+        "--build-arg",
+        "FEATURES=profiling-pyroscope",
+    ];
     let images = [
-        (dockerhub.clone(), "docker/build/release.Dockerfile"),
+        (
+            dockerhub.clone(),
+            "docker/build/release.Dockerfile",
+            if release { &[] } else { beta_build },
+        ),
         (
             format!("{harbor}/registry/ksbh-docs"),
             "docker/build/docs-site.Dockerfile",
+            &[],
         ),
         (
             format!("{harbor}/registry/ksbh-charts"),
             "docker/build/charts-site.Dockerfile",
+            &[],
         ),
     ];
     if dry_run {
-        for (repository, dockerfile) in &images {
-            println!("would push {repository} with tags {tags:?} from {dockerfile}");
+        for (repository, dockerfile, build_args) in &images {
+            println!(
+                "would push {repository} with tags {tags:?} from {dockerfile} {}",
+                build_args.join(" ")
+            );
         }
         return Ok(());
     }
@@ -130,8 +147,8 @@ pub fn run(dry_run: bool) -> anyhow::Result<()> {
         .run()?;
     }
 
-    for (repository, dockerfile) in &images {
-        let mut args = Vec::new();
+    for (repository, dockerfile, build_args) in &images {
+        let mut args: Vec<String> = build_args.iter().map(ToString::to_string).collect();
         for tag in &tags {
             args.push("--tag".to_owned());
             args.push(format!("{repository}:{tag}"));

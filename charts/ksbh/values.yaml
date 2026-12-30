@@ -156,7 +156,8 @@ app:
     key: "postgres-url"
 
   # observability.pyroscope in RawConfiguration. Null disables profiling push.
-  # Needs an image built with the profiling-pyroscope feature, which the release image is not.
+  # Needs an image built with the profiling-pyroscope feature: the betas of `dev` have it, a release does
+  # not and then only logs a warning.
   pyroscopeUrl: null
 
 env:

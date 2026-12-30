@@ -160,7 +160,7 @@ Without `tls.fallback`, KSBH generates a self-signed certificate for clients tha
 ```yaml
 # ksbh.yaml
 observability:
-  pyroscope: null            # { endpoint: <url>, sample_rate: 100 }. Needs a build with profiling-pyroscope
+  pyroscope: null            # { endpoint: <url>, sample_rate: 100 }. Needs a build with profiling-pyroscope, which the `dev` betas have and the releases do not
 ```
 
 ## wasm

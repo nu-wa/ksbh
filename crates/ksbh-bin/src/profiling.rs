@@ -1,3 +1,4 @@
+#[cfg(feature = "profiling-heap")]
 pub struct ProfilingHttpApp;
 
 #[cfg(feature = "profiling-pyroscope")]
@@ -5,9 +6,12 @@ pub fn create_pyroscope_agent(
     config: &ksbh_core::configuration::Configuration,
 ) -> Option<pyroscope::pyroscope::PyroscopeAgent<pyroscope::pyroscope::PyroscopeAgentRunning>> {
     let pyroscope = config.observability.pyroscope.as_ref()?;
+    // Kubernetes names the host after the pod, so each version's profiles can be told apart.
+    let pod = ::std::env::var("HOSTNAME").unwrap_or_default();
 
     let built_agent =
         match pyroscope::pyroscope::PyroscopeAgentBuilder::new(pyroscope.endpoint.as_str(), "ksbh")
+            .tags(vec![("pod", pod.as_str())])
             .backend(pyroscope_pprofrs::pprof_backend(
                 pyroscope_pprofrs::PprofConfig::new().sample_rate(pyroscope.sample_rate.get()),
             ))
