@@ -112,6 +112,7 @@ What KSBH supports in a rule:
 | Method match | Yes |
 | Backends | `Service`s, in the route's namespace or, with a [ReferenceGrant](#gateway-api--referencegrant), another one. Several share the requests by `weight` (1 when left out); a Service with weight 0 gets none |
 | `ExtensionRef` filter | A [`ModuleConfiguration`](/docs/deployment/kubernetes/module-configuration): the module runs on the rule's requests |
+| Skipping global modules | The annotation `ksbh.rs/excluded-modules` on the route: see [Skipping global modules](#gateway-api--httproute--skipping-global-modules). It applies to the whole route, not to one rule |
 | `RequestRedirect` filter | Yes: scheme, hostname, port, path (`ReplaceFullPath` or `ReplacePrefixMatch`) and status `301`, `302`, `303`, `307` or `308` |
 | `RequestHeaderModifier`, `ResponseHeaderModifier` filters | Yes: `set`, `add` and `remove` |
 | `URLRewrite` filter | Yes: hostname and path |
@@ -153,6 +154,45 @@ Each request picks one Service at random, in proportion to the weights. A retry 
 - `ResponseHeaderModifier` changes responses from the backend, not KSBH's own error pages or redirects.
 - `URLRewrite` changes what the backend receives. Modules still see the original request, and `X-Forwarded-Host` keeps the original host.
 - `RequestMirror` sends a copy of the request, as the backend gets it, to another Service. Nobody waits for the copy and its answer is dropped, so a slow or failing mirror never changes what the client gets. KSBH copies a request once, not on every retry. It skips a copy when 256 are already on their way, when the request has a body that KSBH did not buffer, or when the mirror Service is missing. Copies go over plain HTTP, with a 5 second timeout; a BackendTLSPolicy does not apply to them. A mirror really gets the requests, writes included, so point it at a backend where that is safe.
+
+### Skipping global modules
+
+A [global module](/docs/modules/configuration) runs on every route. A route skips some of them with the annotation `ksbh.rs/excluded-modules`, which is the one an [Ingress](/docs/deployment/kubernetes/ingress) uses: comma-separated names, where `https-redirect` and `compression` keep their meaning as built-in features and every other name is a `ModuleConfiguration`. A `GRPCRoute` takes the same annotation.
+
+The default is closed. If you run a global module such as `private-only`, which answers `403` to addresses outside your private networks, every route is subject to it until it names the module. A forgotten annotation closes a site instead of opening it. This route is public:
+
+```yaml
+# public.yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: shop
+  namespace: apps
+  annotations:
+    ksbh.rs/excluded-modules: "private-only"
+spec:
+  parentRefs:
+    - name: web
+      namespace: ksbh
+  hostnames: [shop.example.com]
+  rules:
+    - backendRefs:
+        - { name: shop, port: 8080 }
+```
+
+The annotation covers every rule of the route. To serve one path publicly and another privately, use two routes. A module that is both excluded and named by an `ExtensionRef` runs.
+
+Anyone who can create a route can exclude a global module on it, so a module that nobody but you may turn off needs `enforced: true`. KSBH ignores an exclusion of an enforced module.
+
+KSBH never opens a route because of a mistake. A name that is not a `ModuleConfiguration`, such as a typo, excludes nothing. An empty value, or an empty name as in `a,,b`, makes KSBH ignore the whole annotation. Either way the route is served, closed, and nothing else is affected. The route's status says what happened, per parent, in the condition `ksbh.rs/ModulesExcluded`:
+
+| Reason | Status | Meaning |
+|---|---|---|
+| `Excluded` | `True` | Every name was excluded; the message lists them |
+| `PartiallyApplied` | `True` | Some names were excluded, and the message says which ones were ignored and why |
+| `Ignored` | `False` | Nothing was excluded, and the message says why |
+
+`kubectl describe httproute shop` shows it. The condition is worked out when KSBH reads the route, so a ModuleConfiguration created or made `enforced` afterwards does not change it, although an enforced module always runs.
 
 ## ReferenceGrant
 
@@ -244,7 +284,7 @@ KSBH writes the status of the GatewayClass, Gateways, HTTPRoutes and BackendTLSP
 
 - GatewayClass: `Accepted`.
 - Gateway: `Accepted` and `Programmed`, and per listener the number of attached routes and whether its references resolve. Its `addresses` are those of KSBH's own Service, named by [`provider.gateway_service`](/docs/configuration/reference#configuration-reference--provider): the load balancer's IPs or hostnames, or the cluster IP while there are none. The Helm chart sets `gateway_service` to the Service it creates. Tools such as external-dns read these addresses.
-- HTTPRoute, per parent: `Accepted`, with the reason when the route cannot attach (for example `NotAllowedByListeners` or `NoMatchingListenerHostname`), and `ResolvedRefs`, with the reason a backend is missing or not allowed.
+- HTTPRoute, per parent: `Accepted`, with the reason when the route cannot attach (for example `NotAllowedByListeners` or `NoMatchingListenerHostname`), and `ResolvedRefs`, with the reason a backend is missing or not allowed. A route that excludes global modules also gets `ksbh.rs/ModulesExcluded`: see [Skipping global modules](#gateway-api--httproute--skipping-global-modules).
 - BackendTLSPolicy, per Gateway of KSBH that has a route to a Service the policy targets: `Accepted`, which is `False` with `Conflicted` when an older policy targets the same Services, `Invalid` when the policy asks for something KSBH does not support, or `NoValidCACertificate` when none of its CA references is valid; and `ResolvedRefs`, which is `False` with `InvalidKind` or `InvalidCACertificateRef` as soon as one CA reference is invalid. A policy no route of KSBH uses gets no status from KSBH.
 
 If the proxy refuses a route that conflicts with others, the route keeps serving its last valid state and its `Accepted` condition turns `False` with the error.

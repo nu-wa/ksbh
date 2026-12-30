@@ -50,7 +50,7 @@ In a `ModuleConfiguration`, `spec.config` is a map of strings, and `spec.secretR
 ## Selecting modules
 
 - File provider: `modules: [a, b]` and `excluded_modules: [c]` on an ingress.
-- [Kubernetes](https://kubernetes.io/): the annotations `ksbh.rs/modules: "a,b"` and `ksbh.rs/excluded-modules: "c"` on an Ingress.
+- [Kubernetes](https://kubernetes.io/): the annotations `ksbh.rs/modules: "a,b"` and `ksbh.rs/excluded-modules: "c"` on an Ingress. An HTTPRoute or GRPCRoute takes `ksbh.rs/excluded-modules` too: see [Skipping global modules](/docs/deployment/kubernetes/gateway-api#gateway-api--httproute--skipping-global-modules).
 
 Excluding applies to global modules. A module that is both selected and excluded runs. The name `https-redirect` is not a module but the built-in [HTTP to HTTPS redirect](/docs/configuration/https-redirect/), and the same lists switch it for a route. The name `compression` is the same kind of built-in, for [response compression](/docs/configuration/compression/).
 
