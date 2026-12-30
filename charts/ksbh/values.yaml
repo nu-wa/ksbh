@@ -96,7 +96,9 @@ app:
     http: 8080
     https: 8081
     metrics: 8084
-    # Null disables the heap-profiling listener. Only builds with the profiling-heap feature serve it.
+    # Null disables the heap-profiling listener. Only builds with the profiling-heap feature serve it:
+    # the betas of `dev` do, a release does not. Fetch a profile with `kubectl port-forward` to this port;
+    # keep service.profiling null so it is not published.
     profiling: null
 
   # static_files.* in RawConfiguration.

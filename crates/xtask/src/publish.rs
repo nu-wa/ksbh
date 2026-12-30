@@ -7,8 +7,8 @@ const DODECA_VERSION: &str = "0.17.0";
 /// Of the Linux x86_64 archive of that version.
 const DODECA_SHA256: &str = "4c27f9689fe632752d947e1bd4a1cec3cad7a8760fe29e5b1132a4f402f0da24";
 
-/// Builds the docs and the Helm repository, then builds and pushes the release, docs and charts
-/// images. Run by CI on `dev`, which publishes `<version>-beta.<time>`, and on `main`, which
+/// Builds the docs and the Helm repository, then pushes the KSBH image that the `image` job built
+/// (`KSBH_PUBLISH_IMAGE`) and builds and pushes the docs and charts images. Run by CI on `dev`, which publishes `<version>-beta.<time>`, and on `main`, which
 /// publishes `<version>` and then deletes the prereleases of it. With `dry_run`, stops short of
 /// Docker.
 pub fn run(dry_run: bool) -> anyhow::Result<()> {
@@ -88,40 +88,26 @@ pub fn run(dry_run: bool) -> anyhow::Result<()> {
         Ok(repository) if !repository.is_empty() => repository,
         _ => format!("{}/ksbh", shell.var("DOCKERHUB_USERNAME")?),
     };
-    // The beta of `dev` is the same code as the release, but with symbols and the profile pusher, so
-    // that a CPU profile names its functions. A release is built without them.
-    let beta_build: &[&str] = &[
-        "--build-arg",
-        "PROFILE=beta",
-        "--build-arg",
-        "FEATURES=profiling-pyroscope",
-    ];
     let images = [
-        (
-            dockerhub.clone(),
-            "docker/build/release.Dockerfile",
-            if release { &[] } else { beta_build },
-        ),
         (
             format!("{harbor}/registry/ksbh-docs"),
             "docker/build/docs-site.Dockerfile",
-            &[],
         ),
         (
             format!("{harbor}/registry/ksbh-charts"),
             "docker/build/charts-site.Dockerfile",
-            &[],
         ),
     ];
     if dry_run {
-        for (repository, dockerfile, build_args) in &images {
-            println!(
-                "would push {repository} with tags {tags:?} from {dockerfile} {}",
-                build_args.join(" ")
-            );
+        println!("would push {dockerhub} with tags {tags:?} from the image KSBH_PUBLISH_IMAGE");
+        for (repository, dockerfile) in &images {
+            println!("would push {repository} with tags {tags:?} from {dockerfile}");
         }
         return Ok(());
     }
+    // The KSBH image is built by the `image` job of CI while the tests run, so that it does not
+    // delay the push: the slow part of it is the optimized build.
+    let ksbh_image = shell.var("KSBH_PUBLISH_IMAGE")?;
 
     // The runner may mount its Docker config read-only, and `docker login` writes to it.
     let docker_config = shell.create_temp_dir()?;
@@ -147,8 +133,14 @@ pub fn run(dry_run: bool) -> anyhow::Result<()> {
         .run()?;
     }
 
-    for (repository, dockerfile, build_args) in &images {
-        let mut args: Vec<String> = build_args.iter().map(ToString::to_string).collect();
+    for tag in &tags {
+        let target = format!("{dockerhub}:{tag}");
+        cmd!(shell, "docker tag {ksbh_image} {target}").run()?;
+        cmd!(shell, "docker push {target}").run()?;
+        cmd!(shell, "docker image rm {target}").run()?;
+    }
+    for (repository, dockerfile) in &images {
+        let mut args = Vec::new();
         for tag in &tags {
             args.push("--tag".to_owned());
             args.push(format!("{repository}:{tag}"));

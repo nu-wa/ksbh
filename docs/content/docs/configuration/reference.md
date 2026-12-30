@@ -35,7 +35,7 @@ listeners:
   http: 0.0.0.0:8080
   https: 0.0.0.0:8081
   metrics: 0.0.0.0:8082      # /metrics, /healthz, /readyz
-  profiling: null            # needs a build with profiling-heap
+  profiling: null            # needs a build with profiling-heap, which the `dev` betas have and the releases do not
 ```
 
 ## provider

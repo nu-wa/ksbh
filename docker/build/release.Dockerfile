@@ -70,7 +70,7 @@ ENV RUSTC_WRAPPER=sccache \
 # Published images use `release`. CI tests with `fast`, which has no LTO and builds in much less time.
 # sccache cannot cache incremental builds, and `fast` turns them on.
 ARG PROFILE=release
-# Cargo features of the ksbh binary, separated by commas. The `dev` betas set `profiling-pyroscope`.
+# Cargo features of the ksbh binary, separated by commas. The `dev` betas set `profiling-pyroscope,profiling-heap`.
 ARG FEATURES=
 ENV CARGO_INCREMENTAL=0
 
