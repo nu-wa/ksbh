@@ -9,6 +9,7 @@ mod exclusions;
 mod filters;
 mod listeners;
 mod matching;
+mod static_files;
 
 /// A namespace whose routes attach only while it carries the `team: shop` label.
 pub const TEAM: &str = "ksbh-e2e-team";
@@ -135,6 +136,7 @@ pub fn gateway_api(cluster: &Cluster, dir: &::std::path::Path) -> anyhow::Result
 
     filters::run(cluster)?;
     exclusions::run(cluster)?;
+    static_files::run(cluster)?;
 
     cluster.apply(&format!(
         r#"apiVersion: gateway.networking.k8s.io/v1

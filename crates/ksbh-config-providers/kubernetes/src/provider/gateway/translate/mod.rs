@@ -3,8 +3,8 @@ use ::std::collections::{BTreeMap, HashSet};
 use gateway_api::{
     backendtlspolicies::BackendTlsPolicy,
     httproutes::{
-        HttpRoute, HttpRouteRulesFiltersRequestMirrorBackendRef, HttpRouteRulesMatches,
-        HttpRouteRulesMatchesPathType,
+        HttpRoute, HttpRouteRulesBackendRefs, HttpRouteRulesFiltersRequestMirrorBackendRef,
+        HttpRouteRulesMatches, HttpRouteRulesMatchesPathType,
     },
 };
 use k8s_openapi::api::{core::v1::Service, networking::v1::ServiceBackendPort};
@@ -31,6 +31,14 @@ pub(super) use backend_tls::{Refusal, policy_tls};
 pub(super) struct BackendTls {
     pub policies: Vec<BackendTlsPolicy>,
     pub cas: BTreeMap<(String, String), String>,
+}
+
+/// Whether a backendRef names KSBH's static files, `{group: ksbh.rs, kind: Static, name: default}`,
+/// as the resource backend of an Ingress does.
+pub(super) fn static_backend(backend: &HttpRouteRulesBackendRefs) -> bool {
+    backend.group.as_deref() == Some(constants::KSBH_STATIC_API_GROUP)
+        && backend.kind.as_deref() == Some(constants::KSBH_STATIC_KIND)
+        && backend.name == constants::KSBH_STATIC_NAME
 }
 
 /// Namespace and name of each Service an HTTPRoute routes to. A Service can
@@ -179,7 +187,12 @@ pub(super) fn routes(
 
         // Services without backendRef filters. A rule without backendRefs
         // answers 500. Several share the requests by weight, 1 when left out.
-        let backends = rule.backend_refs.as_deref().unwrap_or_default();
+        // A rule whose only backendRef is the static files serves them, and its backendRef may
+        // have no filters. The Services below are then none.
+        let all_backends = rule.backend_refs.as_deref().unwrap_or_default();
+        let static_files = matches!(all_backends, [only]
+            if static_backend(only) && only.filters.as_deref().is_none_or(<[_]>::is_empty));
+        let backends = if static_files { &[] } else { all_backends };
         let backend_filters: Vec<_> = backends
             .iter()
             .map(|backend| {
@@ -249,6 +262,9 @@ pub(super) fn routes(
             .collect();
 
         let target = match weighted.as_slice() {
+            _ if static_files => Some(RouteTargetDefinition::Static {
+                list_directory: None,
+            }),
             _ if !services_only => None,
             [] => Some(unavailable.clone()),
             [(service, weight)] if *weight > 0 => {

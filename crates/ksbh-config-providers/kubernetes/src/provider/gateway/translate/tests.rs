@@ -11,6 +11,7 @@ use super::*;
 
 mod backends;
 mod exclusions;
+mod static_files;
 
 fn exact(host: &str) -> HostMatch {
     HostMatch::Exact(host.to_string())

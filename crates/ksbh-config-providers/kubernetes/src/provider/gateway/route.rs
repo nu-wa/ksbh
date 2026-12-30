@@ -241,6 +241,10 @@ pub(super) async fn reconcile<K: RouteObject>(
         .flatten()
         .flat_map(|rule| rule.backend_refs.iter().flatten())
     {
+        if translate::static_backend(backend) {
+            continue;
+        }
+
         let service = backend.group.as_deref().is_none_or(str::is_empty)
             && backend.kind.as_deref().is_none_or(|kind| kind == "Service");
         let backend_namespace = backend.namespace.as_deref().unwrap_or(&namespace);
