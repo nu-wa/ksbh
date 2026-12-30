@@ -343,6 +343,13 @@ interface database {
     /// Runs one statement that does not change anything, with `$1`, `$2` placeholders,
     /// and returns its rows.
     query: func(sql: string, params: list<db-value>) -> result<list<list<db-value>>, database-error>;
+
+    /// Like `query`, but KSBH may answer from the rows it read for the same statement and
+    /// parameters up to `max-age-seconds` ago (at most 60), also for other calls and instances of
+    /// the module. A change the module makes with `execute` on this KSBH drops them at once; one made
+    /// on another KSBH shows up after at most `max-age-seconds`. For data read often and changed
+    /// rarely, where a few seconds of delay do no harm.
+    query-cached: func(sql: string, params: list<db-value>, max-age-seconds: u32) -> result<list<list<db-value>>, database-error>;
 }
 
 interface database-write {

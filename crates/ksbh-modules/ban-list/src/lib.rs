@@ -11,6 +11,9 @@
 //! - `on_error`: `open` or `closed`. What to do when the database cannot be used. Required.
 //! - `ban_seconds`: how long a ban lasts. A day by default.
 //!
+//! The check of a request is cached for a few seconds, so a ban made on another KSBH, or lifted by
+//! hand, takes up to five seconds to show on this one.
+//!
 //! IPv6 clients are banned by their /64, since one client usually has all of it.
 
 use ::std::net::Ipv6Addr;
@@ -22,6 +25,9 @@ use ksbh_modules_sdk::{
 };
 
 const DEFAULT_BAN_SECONDS: u32 = 86_400;
+/// How long the answer "banned or not" for an address is reused. A ban made on another KSBH, or
+/// lifted by deleting its row, takes this long to show here.
+const CACHE_SECONDS: u32 = 5;
 
 pub struct BanList;
 
@@ -81,10 +87,12 @@ impl Module for BanList {
 
         let outcome = || -> Result<bool, String> {
             if !trapped {
-                // The usual request: one query, and no write.
-                match database::query(
+                // The usual request: no write, and the answer for this address may be a few
+                // seconds old. A trap request on this KSBH drops it at once.
+                match database::query_cached(
                     "SELECT 1 FROM bans WHERE address = $1 AND banned_until > now()",
                     ::std::slice::from_ref(&address),
+                    CACHE_SECONDS,
                 ) {
                     Ok(rows) => return Ok(!rows.is_empty()),
                     // The first request ever: there is no table yet.

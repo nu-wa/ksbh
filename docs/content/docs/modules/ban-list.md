@@ -10,7 +10,7 @@ icon = "ban"
 
 Bans the address of any client that requests the `trap` path, a path no visitor has a reason to request, such as `/wp-login.php` on a site that does not run WordPress. Every later request from a banned address gets a `403` until the ban ends, and so does the request to the trap. An IPv6 client is banned by its /64.
 
-Bans are stored in [Postgres](https://www.postgresql.org/), so this module needs [`storage.postgres_url`](/docs/configuration/reference#configuration-reference--storage). They survive restarts and apply on every instance that uses the database.
+Bans are stored in [Postgres](https://www.postgresql.org/), so this module needs [`storage.postgres_url`](/docs/configuration/reference#configuration-reference--storage). They survive restarts and apply on every instance that uses the database. Each instance remembers its check of an address for 5 seconds, so a ban made on another instance, or lifted by deleting its row, takes up to 5 seconds to show. A ban made by a request to the trap applies on that instance at once.
 
 Bans are by client address. Behind another proxy or load balancer, list it in [`proxy.trusted_proxies`](/docs/configuration/reference#configuration-reference--proxy), or every client has its address and one trap request bans them all. A high `weight` makes the module run before others that might answer the trap first.
 

@@ -184,3 +184,45 @@ async fn instances_share_a_module_and_modules_do_not_share() -> TestResult {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn a_cached_answer_lasts_until_it_runs_out_or_the_module_writes() -> TestResult {
+    let fixture = Fixture::start().await?;
+    let store = fixture.store(|_config| {}).await?;
+    run(&store, "m", &["CREATE TABLE t (a int)"]).await?;
+    let select = "SELECT a FROM t";
+    let age = Duration::from_millis(300);
+
+    let empty = store.query_cached("m", select.into(), vec![], age).await?;
+    // A change from outside KSBH, like another instance or an operator, is not seen yet.
+    let outside = format!(
+        "INSERT INTO {}.t VALUES (1)",
+        fixture
+            .admin
+            .query_one(
+                "SELECT nspname FROM pg_namespace WHERE nspname LIKE 'ksbh_m_%'",
+                &[]
+            )
+            .await?
+            .try_get::<_, String>(0)?
+    );
+    fixture.admin.batch_execute(&outside).await?;
+    let still_empty = store.query_cached("m", select.into(), vec![], age).await?;
+    tokio::time::sleep(age + Duration::from_millis(100)).await;
+    let fresh = store.query_cached("m", select.into(), vec![], age).await?;
+
+    // A change through `execute` drops the answer at once.
+    store
+        .query_cached("m", select.into(), vec![], Duration::from_secs(30))
+        .await?;
+    run(&store, "m", &["INSERT INTO t VALUES (2)"]).await?;
+    let after_write = store
+        .query_cached("m", select.into(), vec![], Duration::from_secs(30))
+        .await?;
+
+    assert!(empty.is_empty());
+    assert!(still_empty.is_empty());
+    assert_eq!(fresh.len(), 1);
+    assert_eq!(after_write.len(), 2);
+    Ok(())
+}

@@ -5,6 +5,7 @@
 //! role, so Postgres keeps the module inside its schema, in a transaction of its own under a
 //! deadline. The connection is wiped before the next call uses it.
 
+mod cache;
 mod provision;
 mod values;
 
@@ -25,6 +26,8 @@ use crate::{
 };
 
 pub(super) use values::convert;
+
+use cache::QueryCache;
 
 #[cfg(test)]
 mod sandbox_tests;
@@ -64,6 +67,7 @@ pub struct DatabaseStore {
     /// The role and password of each module that was set up since KSBH started.
     roles: Mutex<HashMap<String, (String, String)>>,
     idle: Mutex<Vec<Idle>>,
+    cache: QueryCache,
     /// One per connection in use.
     permits: Arc<Semaphore>,
 }
@@ -76,6 +80,7 @@ impl DatabaseStore {
             config,
             roles: Mutex::new(HashMap::new()),
             idle: Mutex::new(Vec::new()),
+            cache: QueryCache::default(),
         }
     }
 
@@ -93,6 +98,23 @@ impl DatabaseStore {
         .await
     }
 
+    /// Like `query`, but an answer is reused for up to `max_age`, by every call of the module. A
+    /// change the module makes through `execute` drops its answers on this instance at once.
+    pub async fn query_cached(
+        &self,
+        module: &str,
+        sql: String,
+        params: Vec<DbValue>,
+        max_age: Duration,
+    ) -> Result<Vec<Vec<DbValue>>, DatabaseError> {
+        if let Some(rows) = self.cache.get(module, &sql, &params) {
+            return Ok(rows);
+        }
+        let rows = self.query(module, sql.clone(), params.clone()).await?;
+        self.cache.put(module, &sql, &params, rows.clone(), max_age);
+        Ok(rows)
+    }
+
     /// Runs a statement that may change the database and returns how many rows it changed.
     pub async fn execute(
         &self,
@@ -100,32 +122,36 @@ impl DatabaseStore {
         sql: String,
         params: Vec<DbValue>,
     ) -> Result<u64, DatabaseError> {
-        self.run(module, async |client, role| {
-            self.begin(client, role, "BEGIN").await?;
-            let statement = client.prepare(&sql).await.map_err(convert)?;
-            if !statement.columns().is_empty() {
-                return Err(DatabaseError::InvalidStatement(
-                    "a statement that returns rows belongs in `query`".into(),
-                ));
-            }
-            let before = size(client, role).await?;
-            let changed = client
-                .execute_raw(&statement, values::params(params))
-                .await
-                .map_err(convert)?;
-            let after = size(client, role).await?;
-            // Only growth is refused, so a full schema can still be emptied.
-            if after > before && after > self.config.max_bytes.get() as u64 {
-                return Err(DatabaseError::Full);
-            }
-            client.batch_execute("COMMIT").await.map_err(convert)?;
-            Ok(changed)
-        })
-        .await
+        let result = self
+            .run(module, async |client, role| {
+                self.begin(client, role, "BEGIN").await?;
+                let statement = client.prepare(&sql).await.map_err(convert)?;
+                if !statement.columns().is_empty() {
+                    return Err(DatabaseError::InvalidStatement(
+                        "a statement that returns rows belongs in `query`".into(),
+                    ));
+                }
+                let before = size(client, role).await?;
+                let changed = client
+                    .execute_raw(&statement, values::params(params))
+                    .await
+                    .map_err(convert)?;
+                let after = size(client, role).await?;
+                // Only growth is refused, so a full schema can still be emptied.
+                if after > before && after > self.config.max_bytes.get() as u64 {
+                    return Err(DatabaseError::Full);
+                }
+                client.batch_execute("COMMIT").await.map_err(convert)?;
+                Ok(changed)
+            })
+            .await;
+        self.cache.forget(module);
+        result
     }
 
     /// Closes what nobody used for `idle`. Called about once a second.
     pub fn expire(&self) {
+        self.cache.expire();
         if let Ok(mut idle) = self.idle.lock() {
             let limit = self.config.idle;
             idle.retain(|connection| connection.used.elapsed() < limit);

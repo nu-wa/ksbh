@@ -1,5 +1,7 @@
 //! The `database` and `database-write` interfaces modules import.
 
+use ::std::time::Duration;
+
 use ksbh_modules_runtime::{
     ksbh::module::{
         database as wit_database, database_write as wit_database_write,
@@ -37,6 +39,24 @@ impl wit_database::Host for ModuleStoreState {
             .configured_module_name
             .clone();
         let rows = self.database.query(&module, sql, params).await;
+        Ok(rows.map_err(Into::into))
+    }
+
+    async fn query_cached(
+        &mut self,
+        sql: String,
+        params: Vec<DbValue>,
+        max_age_seconds: u32,
+    ) -> wasmtime::Result<Result<Vec<Vec<DbValue>>, WitDatabaseError>> {
+        let module = self
+            .require_call(&[Capability::Database])?
+            .configured_module_name
+            .clone();
+        let max_age = Duration::from_secs(u64::from(max_age_seconds));
+        let rows = self
+            .database
+            .query_cached(&module, sql, params, max_age)
+            .await;
         Ok(rows.map_err(Into::into))
     }
 }

@@ -78,7 +78,7 @@ Declare what you use in `module_metadata!`. KSBH also inspects the component's i
 | `secure-random` | Cryptographic randomness from WASI |
 | `files` | `files::read`, `files::names`, `data::match_ip` and `data::get`, on files in the folder the operator keeps for the module |
 | `files-write` | `files_write::write` and `files_write::delete`. The operator has to allow it, see [Writing](#sdk-reference--writing) |
-| `database` | `database::query`, read-only statements on the module's [Postgres](https://www.postgresql.org/) schema |
+| `database` | `database::query` and `database::query_cached`, read-only statements on the module's [Postgres](https://www.postgresql.org/) schema |
 | `database-write` | `database_write::execute`. The operator has to allow it, see [Database](#sdk-reference--database) |
 | `request-body` | `request.body`, up to [`wasm.max_request_body_size`](/docs/configuration/reference#configuration-reference--wasm) |
 
@@ -107,6 +107,7 @@ With `database` a module gets a Postgres schema of its own, which KSBH creates t
 
 - `database::query(sql, params)` runs a statement that changes nothing and returns its rows. `database_write::execute(sql, params)` runs a statement that returns no rows and returns the number of rows it changed. `params` fill the `$1`, `$2` placeholders.
 - A value is `null`, `integer`, `real`, `text` or `blob`. Booleans come back as integers. Cast other columns, such as timestamps, `numeric` or `uuid`, to `text`.
+- `database::query_cached(sql, params, max_age_seconds)` is `query` with an answer KSBH may reuse for up to `max_age_seconds` (at most 60) for the same statement and parameters, across every call and instance of the module. A change the module makes with `database_write::execute` drops its cached answers on that KSBH at once; a change on another KSBH shows up after `max_age_seconds` at most. Use it for data read on every request and changed rarely.
 - One statement per call, in a transaction of its own. What the module's role may not do is refused with `denied`, and so is a change made through `query`.
 - A statement is stopped after [`modules.database.timeout`](/docs/configuration/reference#configuration-reference--modules). A query answers at most [`modules.database.max_rows`](/docs/configuration/reference#configuration-reference--modules) rows and `max_result_bytes` bytes, or `too-large`. A statement that grows the schema past `max_bytes` is undone and answers `full`.
 
