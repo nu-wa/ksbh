@@ -15,6 +15,7 @@ mod e2e;
 mod helm_repo;
 mod image;
 mod lab;
+mod metrics_snapshot;
 mod pingora;
 mod publish;
 mod registry_cleanup;
@@ -100,6 +101,21 @@ pub enum Command {
     },
     /// Build the Wasm modules that the e2e tests and drills load into target/drill/modules, for CI
     DrillModules,
+    /// Save the proxy's performance numbers from VictoriaMetrics or Prometheus as JSON, to share
+    MetricsSnapshot {
+        /// Base URL of the query API, like http://localhost:8428; or set KSBH_METRICS_URL
+        #[facet(args::named)]
+        url: Option<String>,
+        /// How far back from the end to look, like 30m, 1h or 7d; 1h when left out
+        #[facet(args::named)]
+        range: Option<String>,
+        /// Unix time, in seconds, where the window ends; now when left out. Use it to look at an older version
+        #[facet(args::named)]
+        end: Option<String>,
+        /// Where to write the file; target/metrics-snapshot/ when left out
+        #[facet(args::named)]
+        output: Option<String>,
+    },
     /// Run load benchmarks; optionally only the scenario with this name
     Bench {
         /// Only scenarios whose name contains this, or `compare` to compare the last two saved runs
@@ -156,6 +172,17 @@ fn main() -> anyhow::Result<()> {
         Command::Publish { dry_run } => publish::run(dry_run),
         Command::Drill { name, group } => drill::run(name.as_deref(), group.as_deref()),
         Command::DrillModules => drill::wasm::prepare(),
+        Command::MetricsSnapshot {
+            url,
+            range,
+            end,
+            output,
+        } => metrics_snapshot::run(
+            url.as_deref(),
+            range.as_deref(),
+            end.as_deref(),
+            output.as_deref(),
+        ),
         Command::Bench {
             scenario,
             binary,
