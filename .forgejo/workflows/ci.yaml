@@ -123,6 +123,30 @@ jobs:
         if: ${{ always() }}
         run: sccache --show-stats
 
+  # The image that is published, built while the tests run so that the push does not wait for it.
+  # `dev` publishes a beta with symbols and the profilers, `main` the release. On `main` this is the
+  # build that `build` already made, so it comes from the layer cache. The image stays on the
+  # runner's Docker host, where `publish` finds it.
+  image:
+    if: ${{ forge.event_name != 'pull_request' && (forge.ref_name == 'dev' || forge.ref_name == 'main') }}
+    runs-on: cocaine
+    timeout-minutes: 60
+    container:
+      image: ${{ vars.HARBOR_HOST }}/registry/act-rust-kind-playwright:latest
+      credentials:
+        username: ${{ secrets.HARBOR_USERNAME }}
+        password: ${{ secrets.HARBOR_PASSWORD }}
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Build the image to publish
+        run: docker build --file docker/build/release.Dockerfile --build-arg PROFILE --build-arg FEATURES --tag "ksbh:publish-${{ forge.run_id }}" .
+        env:
+          PROFILE: ${{ forge.ref_name == 'main' && 'release' || 'beta' }}
+          FEATURES: ${{ forge.ref_name == 'main' && '' || 'profiling-pyroscope,profiling-heap' }}
+          # The runner mounts the Docker config read-only, and buildx keeps its state there.
+          BUILDX_CONFIG: /tmp/buildx
+
   lint:
     if: ${{ forge.event_name != 'pull_request' || forge.event.pull_request.head.repo.full_name == forge.repository }}
     runs-on: cocaine
@@ -383,6 +407,7 @@ jobs:
       - e2e-authentik
       - e2e-binary
       - e2e-kind
+      - image
     if: ${{ forge.event_name != 'pull_request' && (forge.ref_name == 'dev' || forge.ref_name == 'main') }}
     runs-on: cocaine
     timeout-minutes: 90
@@ -400,6 +425,7 @@ jobs:
       DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
       REF_NAME: ${{ forge.ref_name }}
       SHA: ${{ forge.sha }}
+      KSBH_PUBLISH_IMAGE: ksbh:publish-${{ forge.run_id }}
     steps:
       - uses: https://data.forgejo.org/actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -421,3 +447,19 @@ jobs:
 
       - name: Build and push the release, docs and charts images
         run: mise exec -- prebuilt/xtask publish
+
+  # Frees the image on the runner, after a push and after a run that stopped before it.
+  clean-image:
+    needs:
+      - image
+      - publish
+    if: ${{ always() && needs.image.result == 'success' }}
+    runs-on: cocaine
+    timeout-minutes: 10
+    container:
+      image: ${{ vars.HARBOR_HOST }}/registry/act-rust-kind-playwright:latest
+      credentials:
+        username: ${{ secrets.HARBOR_USERNAME }}
+        password: ${{ secrets.HARBOR_PASSWORD }}
+    steps:
+      - run: docker image rm "ksbh:publish-${{ forge.run_id }}"

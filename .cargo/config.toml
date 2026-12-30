@@ -11,11 +11,14 @@ strip = "symbols"
 codegen-units = 1
 panic = "abort"
 
-# The build of the `dev` betas: the same optimizations as `release` (unlike `profiling` below, which
-# turns off LTO and keeps assertions), so the numbers stay true, but with symbols kept and line
-# tables added, so a CPU profile names the functions it shows.
+# The build of the `dev` betas: `release` with symbols kept and line tables added, so a CPU profile
+# names the functions it shows. Thin LTO with 16 code generation units instead of fat LTO with one,
+# because the fat link of the last crate took 16 minutes on one thread. The code is a little less
+# optimized than a release, so a beta reads slightly slower than the release it becomes.
 [profile.beta]
 inherits = "release"
+lto = "thin"
+codegen-units = 16
 strip = "none"
 debug = "line-tables-only"
 
