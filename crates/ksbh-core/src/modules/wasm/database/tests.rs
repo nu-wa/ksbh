@@ -139,7 +139,9 @@ async fn modules_together_keep_to_the_connection_limit() -> TestResult {
     let store = fixture
         .store(|config| {
             config.max_connections = NonZeroUsize::MIN.saturating_add(1);
-            config.timeout = Duration::from_secs(5);
+            // Setting up the five modules' roles on a busy runner can take several seconds, and the
+            // test is about the number of connections, not about how long they take.
+            config.timeout = Duration::from_secs(30);
         })
         .await?;
     let store = Arc::new(store);
