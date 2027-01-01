@@ -177,18 +177,15 @@ impl super::ProxyService {
             });
 
         if let Some(module) = callback_module {
-            let route_choice = ctx
-                .snapshot
-                .routes
-                .find(&RouteRequest {
-                    host: proxy_request.host(),
-                    path: proxy_request.path_and_query.path(),
-                    secure: proxy_request.scheme == http::uri::Scheme::HTTPS,
-                    method: &proxy_request.method,
-                    headers: &session.req_header().headers,
-                    query: proxy_request.path_and_query.query(),
-                })
-                .and_then(|route| route.https_redirect);
+            let route = ctx.snapshot.routes.find(&RouteRequest {
+                host: proxy_request.host(),
+                path: proxy_request.path_and_query.path(),
+                secure: proxy_request.scheme == http::uri::Scheme::HTTPS,
+                method: &proxy_request.method,
+                headers: &session.req_header().headers,
+                query: proxy_request.path_and_query.query(),
+            });
+            let route_choice = route.as_ref().and_then(|route| route.https_redirect);
             if let Some(response) = self.https_redirect(&proxy_request, route_choice, websocket)? {
                 ctx.request = Some(proxy_request);
                 self.write_direct_response(session, ctx, response).await?;
@@ -196,16 +193,21 @@ impl super::ProxyService {
             }
             proxy_request.load_headers(session)?;
             ctx.request = Some(proxy_request);
-            let global_modules = ctx.snapshot.modules.clone();
-            // A global module is in that chain already, and runs once.
-            let is_global = global_modules
+            // The route's chain has its exclusions applied. Without a route, the global list runs.
+            let chain = match &route {
+                Some(route) => route.module_chain.clone(),
+                None => ctx.snapshot.modules.clone(),
+            };
+            // The callback module is in that chain already when it is global or the route enables
+            // it, and runs once.
+            let is_global = chain
                 .as_slice()
                 .iter()
                 .any(|global| global.name == module.name);
             let named_chain = crate::routing::ModuleChain::new(vec![module]);
 
             let output = match self
-                .run_modules(ModuleEvent::BeforeRouting, &global_modules, session, ctx)
+                .run_modules(ModuleEvent::BeforeRouting, &chain, session, ctx)
                 .await?
             {
                 Some(module_response) => Some(module_response),

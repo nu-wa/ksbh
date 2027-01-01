@@ -250,3 +250,59 @@ pub async fn ban_list() -> anyhow::Result<()> {
     env.expect(30, "up.test", "/", "HTTP/1.1 503").await?;
     Ok(())
 }
+
+/// A module callback runs the route's module chain, with the route's exclusions applied. The
+/// callback module here is `probe`: it lets the request through, so a callback that is not stopped
+/// by another module ends in a 404.
+pub async fn callback_exclusions() -> anyhow::Result<()> {
+    let filter = |name: &str, global: bool, list: &str| {
+        json!({
+            "name": name, "type": "ip-filter", "weight": 0, "global": global,
+            "capabilities": ["files", "logging"],
+            "config": { "deny": { "literal": list }, "on_error": { "literal": "closed" } },
+        })
+    };
+    let mut env = Env::new("callback-exclusions").await?;
+    for (name, list) in [
+        ("closed", "127.0.0.1\n"),
+        ("second", "10.0.0.0/8\n"),
+        ("probe", "10.0.0.0/8\n"),
+    ] {
+        let folder = env.dir.join("data").join(name);
+        ::std::fs::create_dir_all(&folder)?;
+        ::std::fs::write(folder.join("list.txt"), list)?;
+    }
+    let site = |host: &str, excluded: &[&str]| {
+        let mut site = Env::site(host, &["probe"]);
+        if let Some(object) = site.as_object_mut() {
+            object.insert("excluded_modules".to_string(), json!(excluded));
+        }
+        site
+    };
+    env.start(&json!({
+        "certificates": [],
+        "modules": [
+            filter("closed", true, "list.txt"),
+            filter("second", true, "list.txt"),
+            filter("probe", false, "list.txt"),
+        ],
+        "ingresses": [site("open.test", &["closed"]), site("shut.test", &[])],
+    }))
+    .await?;
+    let callback = "/_ksbh/modules/probe/callback";
+
+    // The route excludes `closed`: the callback is not stopped by it.
+    env.expect(30, "open.test", callback, "HTTP/1.1 404")
+        .await?;
+    env.holds("open.test", callback, "HTTP/1.1 404").await?;
+    // A route that does not exclude it, and a host without a route, are still closed.
+    env.holds("shut.test", callback, "HTTP/1.1 403").await?;
+    env.holds("unknown.test", callback, "HTTP/1.1 403").await?;
+
+    // A global module the route did not exclude still runs on the callback.
+    ::std::fs::write(env.dir.join("data/second/list.txt"), "127.0.0.1\n")?;
+    env.expect(30, "open.test", callback, "HTTP/1.1 403")
+        .await
+        .map_err(|error| error.context("a global module the route keeps did not run"))?;
+    Ok(())
+}

@@ -88,6 +88,9 @@ pub fn run(filter: Option<&str>, group: Option<&str>) -> anyhow::Result<()> {
         }),
         ("static-files", || Box::pin(static_files::static_files())),
         ("ip-filter", || Box::pin(files::ip_filter())),
+        ("callback-exclusions", || {
+            Box::pin(files::callback_exclusions())
+        }),
         ("module-files", || Box::pin(files::hostile_names())),
         ("module-file-writes", || Box::pin(files::hostile_writes())),
         ("module-sql", || Box::pin(files::hostile_sql())),
