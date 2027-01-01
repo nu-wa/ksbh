@@ -7,7 +7,13 @@ use super::{
     cluster::{Cluster, Request},
 };
 
-fn ingress(name: &str, class: &str, service: &str, annotations: &str, tls: &str) -> String {
+pub(super) fn ingress(
+    name: &str,
+    class: &str,
+    service: &str,
+    annotations: &str,
+    tls: &str,
+) -> String {
     format!(
         r#"apiVersion: networking.k8s.io/v1
 kind: Ingress

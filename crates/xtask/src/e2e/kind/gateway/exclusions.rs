@@ -1,7 +1,7 @@
 //! A route excludes a global module with `ksbh.rs/excluded-modules`, as an Ingress does.
 
 use super::{
-    super::{APPS, cluster::Cluster},
+    super::{APPS, cluster::Cluster, tests::ingress},
     route, wait_for,
 };
 
@@ -75,6 +75,75 @@ pub fn run(cluster: &Cluster) -> anyhow::Result<()> {
         )?;
     }
     println!("  ok  an unknown name or an empty value excludes nothing and is reported");
+
+    // A module callback runs the route's chain: exclusions apply to it as to any request. The
+    // probe is the callback module. It lets the request through, so an open route answers 404.
+    cluster.apply(
+        r#"apiVersion: modules.ksbh.rs/v1
+kind: ModuleConfiguration
+metadata:
+  name: e2e-gw-probe
+spec:
+  type: robots-dot-txt
+  weight: 0
+  capabilities: [logging]
+  config:
+    content: "probe"
+"#,
+    )?;
+    let callback = "/_ksbh/modules/e2e-gw-probe/callback";
+    cluster.expect_http("gw-closed.test", callback, 401, "challenge")?;
+    cluster.expect_http("gw-typo.test", callback, 401, "challenge")?;
+    cluster.expect_http("gw-open.test", callback, 404, "")?;
+    println!("  ok  a module callback on an HTTPRoute follows the route's exclusions");
+
+    // The same for an Ingress.
+    let excluded = r#""ksbh.rs/excluded-modules": "e2e-gw-block""#;
+    cluster.apply(&ingress("ing-closed", "ksbh", "alpha", "", ""))?;
+    cluster.apply(&ingress("ing-open", "ksbh", "alpha", excluded, ""))?;
+    cluster.expect_http("ing-closed.test", "/", 401, "challenge")?;
+    cluster.expect_http("ing-open.test", "/", 200, "Name: alpha")?;
+    cluster.expect_http("ing-closed.test", callback, 401, "challenge")?;
+    cluster.expect_http("ing-open.test", callback, 404, "")?;
+    println!("  ok  `ksbh.rs/excluded-modules` and module callbacks work on an Ingress");
+
+    // A module the route enables itself also runs on the callback, with the global one excluded.
+    cluster.apply(&format!(
+        r#"apiVersion: modules.ksbh.rs/v1
+kind: ModuleConfiguration
+metadata:
+  name: e2e-gw-gate
+spec:
+  type: proof-of-work
+  weight: 0
+  capabilities: [storage, client, clock, logging]
+  secretRef:
+    name: gw-block
+    namespace: {APPS}
+"#
+    ))?;
+    let gated = r#"    - filters:
+        - type: ExtensionRef
+          extensionRef: {group: modules.ksbh.rs, kind: ModuleConfiguration, name: e2e-gw-gate}
+      backendRefs: [{name: alpha, port: 80}]
+"#;
+    let namespace = format!("  namespace: {APPS}\n");
+    let annotation =
+        format!("{namespace}  annotations:\n    ksbh.rs/excluded-modules: \"e2e-gw-block\"\n");
+    cluster.apply(&route("gw-gated", "edge", gated).replacen(&namespace, &annotation, 1))?;
+    let both = r#""ksbh.rs/modules": "e2e-gw-gate", "ksbh.rs/excluded-modules": "e2e-gw-block""#;
+    cluster.apply(&ingress("ing-gated", "ksbh", "alpha", both, ""))?;
+    cluster.expect_http("gw-gated.test", callback, 401, "challenge")?;
+    cluster.expect_http("ing-gated.test", callback, 401, "challenge")?;
+    println!(
+        "  ok  a module the route enables runs on its callback, on an HTTPRoute and an Ingress"
+    );
+    cluster.kubectl(&["-n", APPS, "delete", "httproute", "gw-gated"])?;
+    cluster.kubectl(&["delete", "moduleconfiguration", "e2e-gw-gate"])?;
+    for name in ["ing-closed", "ing-open", "ing-gated"] {
+        cluster.kubectl(&["-n", APPS, "delete", "ingress", name])?;
+    }
+    cluster.kubectl(&["delete", "moduleconfiguration", "e2e-gw-probe"])?;
 
     // The module becomes enforced, and a route made now names it.
     cluster.apply(&blocker(true))?;

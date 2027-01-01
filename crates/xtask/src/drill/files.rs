@@ -3,9 +3,13 @@
 use ::std::os::unix::fs::symlink;
 
 use serde_json::{Value, json};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpStream,
+};
 
 use super::{
-    env::Env,
+    env::{Env, port},
     services::{POSTGRES_URL, postgres},
 };
 
@@ -267,13 +271,14 @@ pub async fn callback_exclusions() -> anyhow::Result<()> {
         ("closed", "127.0.0.1\n"),
         ("second", "10.0.0.0/8\n"),
         ("probe", "10.0.0.0/8\n"),
+        ("twice", "10.0.0.0/8\n"),
     ] {
         let folder = env.dir.join("data").join(name);
         ::std::fs::create_dir_all(&folder)?;
         ::std::fs::write(folder.join("list.txt"), list)?;
     }
-    let site = |host: &str, excluded: &[&str]| {
-        let mut site = Env::site(host, &["probe"]);
+    let site = |host: &str, modules: &[&str], excluded: &[&str]| {
+        let mut site = Env::site(host, modules);
         if let Some(object) = site.as_object_mut() {
             object.insert("excluded_modules".to_string(), json!(excluded));
         }
@@ -285,8 +290,23 @@ pub async fn callback_exclusions() -> anyhow::Result<()> {
             filter("closed", true, "list.txt"),
             filter("second", true, "list.txt"),
             filter("probe", false, "list.txt"),
+            // Global, and enabled on the routes as well.
+            filter("twice", true, "list.txt"),
+            json!({
+                "name": "gate", "type": "proof-of-work", "weight": 0, "global": false,
+                "capabilities": ["storage", "client", "clock", "logging"],
+                "config": {
+                    "secret": { "literal": "0123456789abcdef0123456789abcdef" },
+                    "difficulty": { "literal": "1" },
+                },
+            }),
         ],
-        "ingresses": [site("open.test", &["closed"]), site("shut.test", &[])],
+        "ingresses": [
+            site("open.test", &["probe", "twice"], &["closed"]),
+            site("shut.test", &["probe", "twice"], &[]),
+            // A module the route enables besides the callback module runs on the callback too.
+            site("gated.test", &["probe", "gate"], &["closed"]),
+        ],
     }))
     .await?;
     let callback = "/_ksbh/modules/probe/callback";
@@ -299,10 +319,55 @@ pub async fn callback_exclusions() -> anyhow::Result<()> {
     env.holds("shut.test", callback, "HTTP/1.1 403").await?;
     env.holds("unknown.test", callback, "HTTP/1.1 403").await?;
 
+    // Each module runs once on one callback: the excluded one not at all, a global one the route
+    // kept once, and one that is global and enabled on the route once, not twice.
+    let names = ["closed", "second", "probe", "twice"];
+    let mut before = Vec::new();
+    for name in names {
+        before.push(module_calls(name).await?);
+    }
+    env.expect(5, "open.test", callback, "HTTP/1.1 404").await?;
+    for (name, (was, expected)) in names.iter().zip(before.iter().zip([0, 1, 1, 1])) {
+        let now = module_calls(name).await?;
+        anyhow::ensure!(
+            now - was == expected,
+            "`{name}` ran {} times on one callback, not {expected}",
+            now - was
+        );
+    }
+
+    env.expect(10, "gated.test", callback, "HTTP/1.1 401")
+        .await?;
+    env.holds("gated.test", callback, "HTTP/1.1 401").await?;
+
     // A global module the route did not exclude still runs on the callback.
     ::std::fs::write(env.dir.join("data/second/list.txt"), "127.0.0.1\n")?;
     env.expect(30, "open.test", callback, "HTTP/1.1 403")
         .await
         .map_err(|error| error.context("a global module the route keeps did not run"))?;
     Ok(())
+}
+
+/// How many times a module has run, from the metrics listener.
+async fn module_calls(name: &str) -> anyhow::Result<u64> {
+    // The call is recorded after the response is written.
+    tokio::time::sleep(::std::time::Duration::from_secs(1)).await;
+    let mut stream = TcpStream::connect(("127.0.0.1", port(12))).await?;
+    stream
+        .write_all(b"GET /metrics HTTP/1.1\r\nhost: localhost\r\nconnection: close\r\n\r\n")
+        .await?;
+    let mut text = String::new();
+    stream.read_to_string(&mut text).await?;
+    let label = format!("module_name=\"{name}\"");
+    let mut calls = 0;
+    for line in text.lines() {
+        if line.starts_with("ksbh_module_exec_time_seconds_count{") && line.contains(&label) {
+            calls += line
+                .rsplit(' ')
+                .next()
+                .and_then(|n| n.parse::<u64>().ok())
+                .unwrap_or(0);
+        }
+    }
+    Ok(calls)
 }
